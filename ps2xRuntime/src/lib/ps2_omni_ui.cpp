@@ -327,7 +327,7 @@ namespace omni
     void play(Sound which)
     {
         SoundSlot &slot = g_sounds[static_cast<int>(which)];
-        if (!slot.loaded || !IsAudioDeviceReady())
+        if (!slot.loaded || !IsAudioDeviceReady() || !ps2x::settings::getBool("audio", "menu_sounds"))
             return;
         const float volume = static_cast<float>(ps2x::settings::getNumber("audio", "volume")) / 100.0f;
         SetSoundVolume(slot.sound, 0.7f * volume);
@@ -1259,36 +1259,8 @@ namespace omni
 
         void emblem(ImVec2 c, float k, float glow)
         {
-#if defined(PS2X_PUBLICACAO)
-            // Pacote publicado: nenhum emblema próprio. Só com o pacote HD instalado aparece a
-            // imagem dele (mods\icone\icone.png); sem o pacote, o lugar fica vazio.
-            {
-                static bool tried = false;
-                static Texture2D image{};
-                if (!tried && !g_root.empty())
-                {
-                    tried = true;
-                    std::error_code error;
-                    const std::filesystem::path file = g_root / "mods" / "icone" / "icone.png";
-                    if (std::filesystem::is_regular_file(file, error))
-                    {
-                        image = LoadTexture(file.string().c_str());
-                        if (image.id != 0)
-                            SetTextureFilter(image, TEXTURE_FILTER_BILINEAR);
-                    }
-                }
-                if (image.id != 0 && image.width > 0 && image.height > 0)
-                {
-                    glowCircle(c, 556 * k, green(0.35f * glow), 4 * k, 26 * k);
-                    const float half = 500.0f * k;
-                    const float w = image.width >= image.height ? half : half * image.width / image.height;
-                    const float h = image.height >= image.width ? half : half * image.height / image.width;
-                    g_dl->AddImage(ImTextureID(image.id), P(ImVec2(c.x - w, c.y - h)), P(ImVec2(c.x + w, c.y + h)),
-                                   ImVec2(0, 0), ImVec2(1, 1), fade(IM_COL32_WHITE));
-                }
-                return;
-            }
-#endif
+            // Sempre o nosso Omnitrix desenhado (pedido do dono, 17/12/2026); a imagem de mods\icone
+            // vale só para a janela, a barra de tarefas e o atalho.
             auto L = [&](float x, float y) { return ImVec2(c.x + x * k, c.y + y * k); };
             auto rot = [&](float deg, float x, float y) {
                 const float a = deg * kPi / 180.0f;

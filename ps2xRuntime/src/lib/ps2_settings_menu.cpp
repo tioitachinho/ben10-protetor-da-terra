@@ -49,7 +49,7 @@ namespace
         {"Vídeo", "video", omni::Icon::Video, "Resolução, janela, filtros, nitidez e o pacote HD na tela."},
         {"Pacote HD", nullptr, omni::Icon::HdPack, "Vídeos e texturas ampliados em 4x: baixar, atualizar e abrir a pasta."},
         {"Desempenho", "performance", omni::Icon::Performance, "Threads do renderizador e do VU1, e o contador de FPS."},
-        {"Áudio", "audio", omni::Icon::Audio, "Volume geral do jogo."},
+        {"Áudio", "audio", omni::Icon::Audio, "Volume geral do jogo e sons do menu."},
         {"Controles", nullptr, omni::Icon::Controls, "Teclas do teclado para cada botão do controle do PS2."},
         {"Avançado", nullptr, omni::Icon::Advanced, "Idioma, saves, hacks e o painel de depuração (F2)."},
     };
