@@ -1,0 +1,3 @@
+// Icone do exe (Explorer, atalhos). O nome GLFW_ICON faz o GLFW/raylib usar o mesmo icone
+// na janela e na barra de tarefas. Emblema original (ferramentas/icone/gerar_icone.py). O logo vai no pacote HD (mods/icone), aplicado na janela em tempo de execucao.
+GLFW_ICON ICON "icone.ico"

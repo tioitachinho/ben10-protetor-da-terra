@@ -1,0 +1,10 @@
+Ben 10: Protetor da Terra para PC - o que mudou em cada versão (a primeira seção é a versão instalada)
+
+## 0.1.0
+- Primeira versão pública.
+- O jogo inteiro roda nativo no Windows, a 50 quadros por segundo (PAL), com renderização em Vulkan e resolução interna 2x suavizada.
+- A tradução completa para português do Brasil vem incluída.
+- Tela inicial: escolha a ISO uma vez e os arquivos são extraídos para a pasta "jogo". Depois é só apertar JOGAR.
+- F1 durante o jogo abre as configurações: vídeo, áudio, controle, idioma e saves. F12 tira uma captura de tela.
+- Pacote HD opcional (texturas e vídeos ampliados e ícone com o logo), baixado pela aba "Pacote HD".
+- Atalho na Área de Trabalho criado pelo menu (aba Pacote HD).
