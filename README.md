@@ -1,6 +1,8 @@
 # Ben 10: Protetor da Terra para PC
 
-Port nativo para Windows de Ben 10: Protector of Earth (PS2), feito por recompilação estática com o PS2Recomp, com tradução completa para português do Brasil. Versão atual: 0.1.0.
+Port nativo para Windows de Ben 10: Protector of Earth (PS2), feito por recompilação estática com o PS2Recomp, com tradução completa para português do Brasil. Versão atual: 0.1.0. Só para Windows (PC).
+
+Only for Windows (PC).
 
 ## Projeto de fã / Fan project
 
