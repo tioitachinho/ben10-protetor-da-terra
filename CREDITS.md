@@ -5,6 +5,10 @@ O port foi feito pelo criador do projeto, que definiu os objetivos, testou e apr
 
 The port was made by the project creator, who set the goals, tested and approved every change, with the help of AI tools (Claude). The Brazilian Portuguese translation was written for the project. The code is released under GPL-3.0 (see `LICENSE`).
 
+O Claude aparece como co-autor nos commits (linha `Co-Authored-By`) e, por isso, na lista de Contributors do GitHub.
+
+Claude is credited as co-author in the commits (`Co-Authored-By` line) and therefore shows up in the GitHub Contributors list.
+
 ## Base do port / Port foundation
 - [PS2Recomp](https://github.com/ran-j/PS2Recomp), de ran-j e colaboradores (GPL-3.0): recompilador estático e runtime.
 - [PS2Recomp-DevilKings](https://github.com/DavvidMac/PS2Recomp-DevilKings), de DavvidMac (GPL-3.0): tradutor da VU1, renderização com paraLLEl-GS, menu F1, IOP nativo, widescreen.
