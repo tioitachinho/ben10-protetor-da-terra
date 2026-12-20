@@ -7,6 +7,7 @@
 #include "ps2_win_dialogs.h"
 #include "runtime/ps2_hd_pack.h"
 #include "runtime/ps2_settings.h"
+#include "runtime/ps2_update.h"
 
 #include "imgui.h"
 #include "raylib.h"
@@ -36,14 +37,15 @@ namespace
     {
         Home,
         Files,
+        Update,
     };
 
     enum HomeItem
     {
         kLPlay,
         kLSettings,
-        kLFiles,
         kLHdPack,
+        kLUpdate,
         kLRestart,
         kLQuit,
         kLHomeCount,
@@ -57,6 +59,21 @@ namespace
         kLFilesPlay,
         kLFilesCount,
     };
+
+    enum UpdateItem
+    {
+        kUUpdate,
+        kURecheck,
+        kURollback,
+        kUCount,
+    };
+
+    std::string megabytes(uint64_t bytes)
+    {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+        return text;
+    }
 
     std::string twoDigits(int value)
     {
@@ -125,6 +142,7 @@ namespace
     {
         bool game = false;
         size_t videos = 0, textures = 0;
+        bool music = false;
         bool saveFound = false;
         std::time_t saveTime = 0;
         int backups = 0;
@@ -143,6 +161,7 @@ namespace
         s.game = PS2Launcher::gamePresent(elfPath);
         const std::filesystem::path elfDir = elfPath.parent_path();
         ps2x::hdpack::count(elfDir.parent_path(), s.videos, s.textures);
+        s.music = ps2x::update::musicInstalled(elfDir.parent_path());
         std::filesystem::path card(settings::get("saves", "memcard_folder"));
         if (card.empty())
             card = "mc0";
@@ -378,6 +397,26 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
     if (const char *iso = std::getenv("PS2X_ISO_TESTE"); iso && *iso)
         std::cerr << "[inicio] PS2X_ISO_TESTE=" << iso << std::endl;
 
+    // Atualização: consulta o GitHub do port em segundo plano (PS2X_ATUALIZACAO=0 desliga).
+    namespace upd = ps2x::update;
+    {
+        const char *off = std::getenv("PS2X_ATUALIZACAO");
+        if (!(off && off[0] == '0'))
+            upd::startCheck();
+    }
+    int updateSel = kUUpdate;
+    float notesScroll = 0.0f;
+    int confirm = 0;      // 0 nada, 1 atualizar, 2 voltar à versão anterior
+    int confirmSel = 1;   // 0 sim, 1 não
+    bool applyWhenReady = false;
+    std::string updateMessage;
+    bool updateMessageError = false;
+    bool lastResultOk = false;
+    const std::string lastResult = upd::takeLastResult(lastResultOk);
+    if (!lastResult.empty())
+        std::cerr << "[inicio] ultima atualizacao: " << lastResult << std::endl;
+    std::string rollbackText = upd::rollbackDescription();
+
     Result result = Result::Quit;
     bool decided = false;
     while (!decided)
@@ -425,7 +464,8 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
         }
         const ps2x::iso::Progress extraction = ps2x::iso::progress();
         const bool extracting = extraction.state == ps2x::iso::State::Running;
-        const Snapshot snap = snapshot(elfPath, cache, extracting || ps2x::hdpack::status().state == ps2x::hdpack::State::Done);
+        const Snapshot snap = snapshot(elfPath, cache, extracting || ps2x::hdpack::status().state == ps2x::hdpack::State::Done ||
+                                                              upd::musicState() == upd::Music::Done);
         const bool dialogOpen = ps2x::dialogs::busy();
         {
             // Extração terminou com o jogo no lugar: foco em JOGAR (senão Enter extrairia de novo).
@@ -472,9 +512,46 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
             decided = true;
         };
 
+        // Atualização baixada e conferida depois do SIM: fecha e deixa o script trocar os arquivos.
+        if (applyWhenReady)
+        {
+            const upd::Info state = upd::info();
+            if (state.install == upd::Install::Ready)
+            {
+                applyWhenReady = false;
+                std::string message;
+                if (upd::applyDownloaded(message))
+                {
+                    std::cerr << "[inicio] atualizando para " << state.latest << ": o jogo fecha e abre de novo" << std::endl;
+                    settings::save();
+                    decided = true;
+                    result = Result::Quit;
+                }
+                else
+                {
+                    updateMessage = message;
+                    updateMessageError = true;
+                    omni::play(omni::Sound::Error);
+                }
+            }
+            else if (state.install == upd::Install::Failed)
+            {
+                applyWhenReady = false;
+                updateMessage = state.installError;
+                updateMessageError = true;
+                omni::play(omni::Sound::Error);
+            }
+        }
+
         BeginDrawing();
         ClearBackground(BLACK);
         rlImGuiBegin();
+        // Configurações > Arquivos do jogo: o menu fechou pedindo esta tela.
+        if (!menu.isVisible() && menu.takeGameFilesRequest())
+        {
+            screen = Files;
+            filesSel = snap.game ? kLFilesPlay : kLFindIso;
+        }
         if (menu.isVisible())
             menu.drawFrame();
         else if (screen == Home)
@@ -521,13 +598,15 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                         menu.open(true, -1);
                         omni::play(omni::Sound::Confirm);
                         break;
-                    case kLFiles:
-                        screen = Files;
-                        filesSel = snap.game ? kLFilesPlay : kLFindIso;
-                        omni::play(omni::Sound::Confirm);
-                        break;
                     case kLHdPack:
                         menu.open(true, PS2SettingsMenu::HdPack);
+                        omni::play(omni::Sound::Confirm);
+                        break;
+                    case kLUpdate:
+                        screen = Update;
+                        updateSel = upd::newerAvailable() ? kUUpdate : kURecheck;
+                        notesScroll = 0.0f;
+                        rollbackText = upd::rollbackDescription();
                         omni::play(omni::Sound::Confirm);
                         break;
                     case kLRestart:
@@ -566,15 +645,26 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 fx.glow = green(0.9f);
                 fx.glowRadius = 10.0f;
                 omni::textFx(OFont::Title, 30.0f, ImVec2(430.0f - d.x * 0.5f, 882.0f), IM_COL32_WHITE, caption, fx, 4.0f);
-                const std::string version = omni::trf("compilado em {}  •  PAL SLES-549.52", {buildDate()});
+                const std::string version = omni::trf("versão {}  •  compilado em {}  •  PAL SLES-549.52", {upd::installedVersion(), buildDate()});
                 const ImVec2 v = omni::measure(OFont::Text500, 20.0f, version.c_str(), 2.0f);
                 omni::text(OFont::Text500, 20.0f, ImVec2(430.0f - v.x * 0.5f, 924.0f), rgba(127, 174, 106), version.c_str(), 2.0f);
             }
-            const char *labels[kLHomeCount] = {"JOGAR", "Configurações", "Arquivos do jogo", "Pacote HD", "Reiniciar", "Sair"};
+            const char *labels[kLHomeCount] = {"JOGAR", "Configurações", "Pacotes", "Atualização", "Reiniciar", "Sair"};
+            const upd::Info uinfo = upd::info();
+            const bool newer = upd::newerAvailable();
             for (int i = 0; i < kLHomeCount; ++i)
             {
                 const bool enabled = i != kLPlay || (snap.game && !extracting);
-                homeButton(ImVec2(buttonX, tops[i]), buttonWidth, heights[i], lit[i], labels[i], std::string(), enabled);
+                std::string sub;
+                if (i == kLUpdate && newer)
+                    sub = omni::trf("NOVA {}", {uinfo.latest});
+                homeButton(ImVec2(buttonX, tops[i]), buttonWidth, heights[i], lit[i], labels[i], sub, enabled);
+                if (i == kLUpdate && newer)
+                {
+                    // Ponto que pisca no botão: há versão nova.
+                    const float pulse = 0.55f + 0.45f * static_cast<float>(std::sin(now * 4.0));
+                    omni::circleFilled(ImVec2(buttonX + buttonWidth - 8.0f, tops[i] + 4.0f), 9.0f, rgba(255, 210, 58, pulse));
+                }
             }
             // STATUS
             {
@@ -589,6 +679,11 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 sy += 48.0f;
                 omni::rectFilled(ImVec2(x, sy), ImVec2(x + width, sy + 3.0f), rgba(124, 255, 58, 0.55f));
                 sy += 7.0f;
+                if (!lastResult.empty())
+                    statusRow(x, sy, width, lastResultOk ? 1 : 0, lastResultOk ? "Atualização concluída" : "A atualização falhou", lastResult);
+                if (newer)
+                    statusRow(x, sy, width, 2, omni::trf("Versão {} disponível", {uinfo.latest}),
+                              omni::trf("Você tem a {}. Abra Atualização para ver o que mudou.", {upd::installedVersion()}));
                 if (extracting)
                 {
                     const int percent = extraction.total ? static_cast<int>(extraction.done * 100 / extraction.total) : 0;
@@ -597,12 +692,16 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 else if (snap.game)
                     statusRow(x, sy, width, 1, "Jogo encontrado", "Ben 10: Protector of Earth (Europa)");
                 else
-                    statusRow(x, sy, width, 0, "Jogo não encontrado", "Abra Arquivos do jogo e escolha a ISO.");
-                if (snap.videos || snap.textures)
-                    statusRow(x, sy, width, 1, "Pacote HD instalado",
-                              omni::trf("{} vídeos e {} texturas", {std::to_string(snap.videos), std::to_string(snap.textures)}));
+                    statusRow(x, sy, width, 0, "Jogo não encontrado", "Abra Configurações > Arquivos do jogo e escolha a ISO.");
+                const bool hdPack = snap.videos || snap.textures;
+                if (hdPack && snap.music)
+                    statusRow(x, sy, width, 1, "Pacotes instalados", "Pacote HD e música dublada");
+                else if (hdPack)
+                    statusRow(x, sy, width, 2, "Pacote HD instalado", "Falta a música dublada: abra Pacotes.");
+                else if (snap.music)
+                    statusRow(x, sy, width, 2, "Música dublada instalada", "Falta o pacote HD: abra Pacotes.");
                 else
-                    statusRow(x, sy, width, 2, "Pacote HD não instalado", "Opcional: Pacote HD, aqui ao lado.");
+                    statusRow(x, sy, width, 2, "Pacotes não instalados", "Opcional: abra Pacotes, aqui ao lado.");
                 const std::string folder = snap.memcard.filename().string();
                 statusRow(x, sy, width, snap.saveFound ? 1 : 2, "Memory card 1",
                           snap.saveFound ? (snap.saveTime ? omni::trf("último save {} • ", {friendlyTime(snap.saveTime)}) : std::string()) +
@@ -621,28 +720,37 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                               omni::trf(pending.size() == 1 ? "{} mudou: vale ao apertar JOGAR" : "{} mudaram: vale ao apertar JOGAR", {names}));
                 }
                 sy += 4.0f;
-                omni::text(OFont::Title, 22.0f, ImVec2(x, sy), green(), "VÍDEO");
-                sy += 34.0f;
-                const std::string line1 = omni::tr(labelOf("video", "renderer")) + " • " + omni::tr(labelOf("video", "internal_resolution")) + " • " +
-                                          omni::tr(labelOf("video", "aspect"));
-                const std::string line2 = omni::tr(labelOf("video", "window")) + " • VSync " +
-                                          omni::tr(settings::getBool("video", "vsync") ? "ligado" : "desligado");
-                for (const std::string &line : {line1, line2})
+                // Sem espaço quando há linha de atualização: ela ocupa o lugar do resumo de vídeo.
+                if (lastResult.empty() && !newer)
                 {
-                    for (const std::string &l : omni::wrap(OFont::Text500, 21.0f, line, width))
+                    omni::text(OFont::Title, 22.0f, ImVec2(x, sy), green(), "VÍDEO");
+                    sy += 34.0f;
+                    const std::string line1 = omni::tr(labelOf("video", "renderer")) + " • " + omni::tr(labelOf("video", "internal_resolution")) + " • " +
+                                              omni::tr(labelOf("video", "aspect"));
+                    const std::string line2 = omni::tr(labelOf("video", "window")) + " • VSync " +
+                                              omni::tr(settings::getBool("video", "vsync") ? "ligado" : "desligado");
+                    for (const std::string &line : {line1, line2})
                     {
-                        omni::text(OFont::Text500, 21.0f, ImVec2(x, sy), rgba(169, 214, 154), l.c_str());
-                        sy += 31.0f;
+                        for (const std::string &l : omni::wrap(OFont::Text500, 21.0f, line, width))
+                        {
+                            omni::text(OFont::Text500, 21.0f, ImVec2(x, sy), rgba(169, 214, 154), l.c_str());
+                            sy += 31.0f;
+                        }
                     }
                 }
             }
             omni::endFrame();
         }
-        else
+        else if (screen == Files)
         {
             // ------------------------------------------------ Arquivos do jogo: entrada
             const ps2x::hdpack::Status hd = ps2x::hdpack::status();
-            const bool hdBusy = hd.state == ps2x::hdpack::State::Downloading || hd.state == ps2x::hdpack::State::Extracting;
+            const bool hdOnlyBusy = hd.state == ps2x::hdpack::State::Downloading || hd.state == ps2x::hdpack::State::Extracting;
+            std::string musicMessage;
+            const upd::Music music = upd::musicState(&musicMessage);
+            const bool musicBusy = music == upd::Music::Downloading;
+            const bool hdBusy = hdOnlyBusy || musicBusy;
+            const bool hdPack = snap.videos || snap.textures;
             const ImVec2 findMin(1426, 277), findMax(1614, 323);
             const ImVec2 hdMin(1426, 452), hdMax(1614, 498);
             const ImVec2 savesMin(1464, 625), savesMax(1614, 671);
@@ -681,7 +789,12 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                             omni::play(omni::Sound::Error);
                         else
                         {
-                            ps2x::hdpack::start(root);
+                            // Os dois pacotes; se só um falta, baixa só ele.
+                            const bool all = hdPack == snap.music;
+                            if (all || !hdPack)
+                                ps2x::hdpack::start(root);
+                            if (all || !snap.music)
+                                upd::startMusic(root);
                             omni::play(omni::Sound::Confirm);
                         }
                         break;
@@ -763,11 +876,11 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 }
                 separator(383.0f);
             }
-            // Passo 2: pacote HD
+            // Passo 2: pacotes (HD e música dublada)
             {
-                const int state = hdBusy ? 2 : (snap.videos || snap.textures) ? 1 : hd.state == ps2x::hdpack::State::Failed ? 3 : 0;
+                const int state = hdBusy ? 2 : (hd.state == ps2x::hdpack::State::Failed || music == upd::Music::Failed) ? 3 : (hdPack && snap.music) ? 1 : 0;
                 stepCircle(ImVec2(left + 32.0f, 438.0f), 2, state);
-                stepTitle(406.0f, "Pacote HD (opcional)", state == 0);
+                stepTitle(406.0f, "Pacotes (opcional)", state == 0);
                 std::string desc;
                 if (hd.state == ps2x::hdpack::State::Downloading)
                 {
@@ -777,26 +890,34 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                     const std::string p = percent >= 0 ? std::to_string(percent) + "%"
                                                        : std::to_string(hd.bytes / (1024 * 1024)) + " MB";
                     omni::text(OFont::Title, 30.0f, ImVec2(content + bw + 20.0f, 458.0f), IM_COL32_WHITE, p.c_str());
-                    desc = "Baixando do GitHub do projeto... vídeos e texturas ampliados em 4x. Dá para jogar enquanto baixa.";
+                    desc = "Baixando do GitHub do projeto... vídeos e texturas ampliados em 4x e a música dublada. Dá para jogar enquanto baixa.";
                 }
                 else if (hd.state == ps2x::hdpack::State::Extracting)
                     desc = "Extraindo o pacote na pasta mods...";
                 else if (hd.state == ps2x::hdpack::State::Failed)
                     desc = hd.message;
-                else if (snap.videos || snap.textures)
-                    desc = omni::trf("{} vídeos e {} texturas instalados na pasta mods. BAIXAR busca a versão mais nova.",
+                else if (musicBusy)
+                    desc = "Baixando a música dublada (4 MB)...";
+                else if (music == upd::Music::Failed)
+                    desc = musicMessage;
+                else if (hdPack && !snap.music)
+                    desc = "Pacote HD instalado. Falta a música dublada: BAIXAR baixa só ela (4 MB).";
+                else if (!hdPack && snap.music)
+                    desc = "Música dublada instalada. Falta o pacote HD: BAIXAR baixa só ele.";
+                else if (hdPack)
+                    desc = omni::trf("{} vídeos, {} texturas e a música dublada instalados na pasta mods. ATUALIZAR busca a versão mais nova.",
                                      {std::to_string(snap.videos), std::to_string(snap.textures)});
                 else
-                    desc = "Vídeos e texturas ampliados em 4x, baixados do GitHub do projeto. Dá para jogar enquanto baixa.";
+                    desc = "Pacote HD (vídeos e texturas ampliados em 4x) e a música dublada da abertura, baixados do GitHub do projeto. Dá para jogar enquanto baixa.";
                 const float descY = hd.state == ps2x::hdpack::State::Downloading ? 504.0f : 462.0f;
                 float dy = descY;
                 for (const std::string &l : omni::wrap(OFont::Text500, 21.0f, desc, (hd.state == ps2x::hdpack::State::Downloading ? right : 1400.0f) - content))
                 {
-                    omni::text(OFont::Text500, 21.0f, ImVec2(content, dy), hd.state == ps2x::hdpack::State::Failed ? rgba(255, 140, 120) : rgba(169, 214, 154),
+                    omni::text(OFont::Text500, 21.0f, ImVec2(content, dy), state == 3 ? rgba(255, 140, 120) : rgba(169, 214, 154),
                                l.c_str());
                     dy += 26.0f;
                 }
-                smallButton(hdMin, hdMax, (snap.videos || snap.textures) ? "ATUALIZAR" : "BAIXAR", filesSel == kLDownloadHd, !hdBusy);
+                smallButton(hdMin, hdMax, (hdPack && snap.music) ? "ATUALIZAR" : "BAIXAR", filesSel == kLDownloadHd, !hdBusy);
                 separator(551.0f);
             }
             // Passo 3: saves
@@ -841,6 +962,346 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 omni::arrow(ImVec2(cx + d.x * 0.5f + 28.0f, (playMin.y + playMax.y) * 0.5f), 30.0f, true,
                             ready ? rgba(6, 35, 0) : rgba(95, 138, 80));
                 omni::text(OFont::Text500, 21.0f, ImVec2(left, 840.0f), rgba(127, 174, 106), "Primeira vez? Só o passo 1 é obrigatório.");
+            }
+            omni::endFrame();
+        }
+        else
+        {
+            // ------------------------------------------------ Atualização: estado
+            const upd::Info ui = upd::info();
+            const bool newer = upd::newerAvailable();
+            const bool busy = ui.install == upd::Install::Downloading || ui.install == upd::Install::Verifying || applyWhenReady;
+            const bool checking = ui.check == upd::Check::Running;
+            const bool canUpdate = newer && !busy && !checking;
+            const bool canRecheck = !busy && !checking;
+            const bool canRollback = !busy && !rollbackText.empty();
+            const bool enabledItem[kUCount] = {canUpdate, canRecheck, canRollback};
+
+            const float left = 226.0f, colWidth = 580.0f;
+            const ImVec2 boxMin(850.0f, 214.0f), boxMax(1694.0f, 842.0f);
+            const float buttonTop = 586.0f, buttonHeight = 58.0f, buttonGap = 22.0f;
+            ImVec2 itemMin[kUCount], itemMax[kUCount];
+            for (int i = 0; i < kUCount; ++i)
+            {
+                itemMin[i] = ImVec2(left, buttonTop + i * (buttonHeight + buttonGap));
+                itemMax[i] = ImVec2(left + colWidth, itemMin[i].y + buttonHeight);
+            }
+
+            // Texto do "o que mudou": a release nova, ou o NOVIDADES.txt da versão instalada.
+            std::string notesTitle, notes;
+            if (newer && !ui.notes.empty())
+            {
+                notesTitle = omni::trf("O QUE MUDOU NA VERSÃO {}", {ui.latest});
+                notes = ui.notes;
+            }
+            else
+            {
+                notesTitle = omni::trf("O QUE MUDOU NA VERSÃO {} (INSTALADA)", {upd::installedVersion()});
+                static std::string installedNotes;
+                static bool read = false;
+                if (!read)
+                {
+                    read = true;
+                    installedNotes = upd::installedNotes();
+                }
+                notes = installedNotes.empty() ? std::string("O NOVIDADES.txt não foi encontrado na pasta do jogo.") : installedNotes;
+            }
+            std::vector<std::string> noteLines;
+            {
+                const float textWidth = boxMax.x - boxMin.x - 64.0f;
+                size_t start = 0;
+                while (start <= notes.size())
+                {
+                    size_t end = notes.find('\n', start);
+                    std::string line = notes.substr(start, end == std::string::npos ? std::string::npos : end - start);
+                    start = end == std::string::npos ? notes.size() + 1 : end + 1;
+                    while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+                        line.pop_back();
+                    if (line.rfind("- ", 0) == 0)
+                        line = "•  " + line.substr(2);
+                    if (line.empty())
+                    {
+                        noteLines.emplace_back();
+                        continue;
+                    }
+                    for (const std::string &l : omni::wrap(OFont::Text500, 23.0f, line, textWidth))
+                        noteLines.push_back(l);
+                }
+                while (!noteLines.empty() && noteLines.back().empty())
+                    noteLines.pop_back();
+            }
+            const float lineHeight = 31.0f;
+            const int visibleLines = static_cast<int>((boxMax.y - boxMin.y - 92.0f) / lineHeight);
+            const int maxScroll = std::max(0, static_cast<int>(noteLines.size()) - visibleLines);
+
+            // ------------------------------------------------ Atualização: entrada
+            if (confirm != 0)
+            {
+                const ImVec2 yesMin(700.0f, 640.0f), yesMax(940.0f, 700.0f), noMin(980.0f, 640.0f), noMax(1220.0f, 700.0f);
+                int hovered = omni::inside(nav.mouse, yesMin, yesMax) ? 0 : omni::inside(nav.mouse, noMin, noMax) ? 1 : -1;
+                if (nav.mouseMoved && hovered >= 0 && hovered != confirmSel)
+                {
+                    confirmSel = hovered;
+                    omni::play(omni::Sound::Move);
+                }
+                if (nav.left || nav.right || nav.up || nav.down)
+                {
+                    confirmSel = 1 - confirmSel;
+                    omni::play(omni::Sound::Move);
+                }
+                else if (nav.confirm || (nav.click && hovered >= 0 && (confirmSel = hovered, true)))
+                {
+                    const int what = confirm;
+                    confirm = 0;
+                    if (confirmSel == 0 && what == 1)
+                    {
+                        upd::startDownload();
+                        applyWhenReady = true;
+                        updateMessage.clear();
+                        updateMessageError = false;
+                        omni::play(omni::Sound::Confirm);
+                    }
+                    else if (confirmSel == 0 && what == 2)
+                    {
+                        std::string message;
+                        if (upd::applyRollback(message))
+                        {
+                            std::cerr << "[inicio] voltando a versao anterior: o jogo fecha e abre de novo" << std::endl;
+                            settings::save();
+                            omni::play(omni::Sound::Confirm);
+                            decided = true;
+                            result = Result::Quit;
+                        }
+                        else
+                        {
+                            updateMessage = message;
+                            updateMessageError = true;
+                            omni::play(omni::Sound::Error);
+                        }
+                    }
+                    else
+                        omni::play(omni::Sound::Back);
+                }
+                else if (nav.back || nav.rightClick)
+                {
+                    confirm = 0;
+                    omni::play(omni::Sound::Back);
+                }
+            }
+            else if (!dialogOpen)
+            {
+                int hovered = -1;
+                for (int i = 0; i < kUCount; ++i)
+                {
+                    if (omni::inside(nav.mouse, itemMin[i], itemMax[i]))
+                        hovered = i;
+                }
+                if (nav.mouseMoved && hovered >= 0 && hovered != updateSel)
+                {
+                    updateSel = hovered;
+                    omni::play(omni::Sound::Move);
+                }
+                if (nav.wheel != 0.0f && omni::inside(nav.mouse, boxMin, boxMax))
+                    notesScroll -= nav.wheel * 3.0f;
+                if (nav.l1 || nav.r1)
+                    notesScroll += nav.l1 ? -6.0f : 6.0f;
+                notesScroll = std::clamp(notesScroll, 0.0f, static_cast<float>(maxScroll));
+                if (nav.up || nav.down)
+                {
+                    updateSel = (updateSel + (nav.up ? kUCount - 1 : 1)) % kUCount;
+                    omni::play(omni::Sound::Move);
+                }
+                else if (nav.confirm || (nav.click && hovered >= 0 && (updateSel = hovered, true)))
+                {
+                    if (!enabledItem[updateSel])
+                        omni::play(omni::Sound::Error);
+                    else if (updateSel == kUUpdate || updateSel == kURollback)
+                    {
+                        confirm = updateSel == kUUpdate ? 1 : 2;
+                        confirmSel = 1;
+                        omni::play(omni::Sound::Confirm);
+                    }
+                    else
+                    {
+                        upd::startCheck(true);
+                        updateMessage.clear();
+                        updateMessageError = false;
+                        omni::play(omni::Sound::Confirm);
+                    }
+                }
+                else if (nav.back || nav.rightClick)
+                {
+                    if (!busy)
+                    {
+                        screen = Home;
+                        omni::play(omni::Sound::Back);
+                    }
+                    else
+                        omni::play(omni::Sound::Error);
+                }
+            }
+
+            // ------------------------------------------------ Atualização: desenho
+            const char *action = updateSel == kUUpdate ? "Atualizar" : updateSel == kURecheck ? "Procurar" : "Voltar versão";
+            omni::beginFrame(960.0f);
+            omni::chrome("ATUALIZAÇÃO", nullptr,
+                         {{omni::Prompt::UpDown, "Escolher", ""}, {omni::Prompt::Cross, action, ""}, {omni::Prompt::Key, "Rolar o texto", "Q / E"},
+                          {omni::Prompt::Circle, "Voltar", ""}});
+            omni::panel(ImVec2(180.0f, 170.0f), ImVec2(1560.0f, 740.0f));
+
+            // Coluna da esquerda: versões, estado e botões.
+            {
+                float y = 214.0f;
+                omni::text(OFont::Title, 22.0f, ImVec2(left, y), green(), "VERSÃO INSTALADA");
+                y += 34.0f;
+                omni::TextFx fx;
+                fx.glow = green(0.7f);
+                fx.glowRadius = 8.0f;
+                omni::textFx(OFont::Title, 52.0f, ImVec2(left, y), IM_COL32_WHITE, upd::installedVersion().c_str(), fx, 2.0f);
+                y += 84.0f;
+                omni::text(OFont::Title, 22.0f, ImVec2(left, y), green(), "NO GITHUB DO PORT");
+                y += 34.0f;
+                std::string head, detail;
+                ImU32 headColor = IM_COL32_WHITE;
+                if (checking)
+                {
+                    head = "Procurando versão nova...";
+                    detail = "Consultando as releases no GitHub.";
+                }
+                else if (ui.check == upd::Check::Failed)
+                {
+                    head = "Sem resposta do GitHub";
+                    detail = ui.checkError;
+                    headColor = rgba(255, 140, 120);
+                }
+                else if (ui.check == upd::Check::Done && ui.latest.empty())
+                {
+                    head = "Nenhuma versão publicada";
+                    detail = "Ainda não há release do port com o zip e o código de conferência.";
+                }
+                else if (newer)
+                {
+                    head = omni::trf("Versão {} disponível", {ui.latest});
+                    headColor = rgba(255, 210, 58);
+                    detail = (ui.published.empty() ? std::string() : omni::trf("publicada em {}", {ui.published})) +
+                             (ui.size ? (ui.published.empty() ? "" : "  •  ") + megabytes(ui.size) : std::string());
+                }
+                else if (ui.check == upd::Check::Done)
+                {
+                    head = "Você tem a versão mais nova";
+                    headColor = green();
+                    detail = omni::trf("A mais nova no GitHub é a {}{}.", {ui.latest, ui.published.empty() ? std::string() : omni::trf(", de {}", {ui.published})});
+                }
+                if (ui.fromCache && !checking)
+                    detail += std::string(detail.empty() ? "" : "  ") + omni::tr("(consulta guardada de até 6 horas atrás)");
+                omni::text(OFont::Text800, 28.0f, ImVec2(left, y), headColor, head.c_str());
+                y += 38.0f;
+                for (const std::string &l : omni::wrap(OFont::Text500, 21.0f, detail, colWidth))
+                {
+                    omni::text(OFont::Text500, 21.0f, ImVec2(left, y), rgba(169, 214, 154), l.c_str());
+                    y += 26.0f;
+                }
+                y += 12.0f;
+                // Download / mensagens
+                std::string status;
+                ImU32 statusColor = green();
+                if (ui.install == upd::Install::Downloading)
+                {
+                    const int percent = ui.size ? static_cast<int>(std::min<uint64_t>(100, ui.bytes * 100 / ui.size)) : -1;
+                    const int filled = percent >= 0 ? percent * 20 / 100 : static_cast<int>(std::fmod(now * 8.0, 21.0));
+                    const float bw = omni::energy(ImVec2(left, y), filled, 20, ImVec2(22.0f, 22.0f), 5.0f);
+                    const std::string p = percent >= 0 ? std::to_string(percent) + "%" : megabytes(ui.bytes);
+                    omni::text(OFont::Title, 24.0f, ImVec2(left + bw + 14.0f, y - 2.0f), IM_COL32_WHITE, p.c_str());
+                    y += 36.0f;
+                    status = omni::trf("Baixando a versão {}...", {ui.latest});
+                }
+                else if (ui.install == upd::Install::Verifying)
+                    status = "Conferindo o arquivo baixado (SHA-256)...";
+                else if (applyWhenReady && ui.install == upd::Install::Ready)
+                    status = "Tudo certo. O jogo vai fechar, trocar os arquivos e abrir de novo.";
+                else if (!updateMessage.empty())
+                {
+                    status = (updateMessageError ? "✕ " : "") + updateMessage;
+                    statusColor = updateMessageError ? rgba(255, 110, 90) : green();
+                }
+                for (const std::string &l : omni::wrap(OFont::Text700, 21.0f, omni::tr(status), colWidth))
+                {
+                    omni::text(OFont::Text700, 21.0f, ImVec2(left, y), statusColor, l.c_str());
+                    y += 26.0f;
+                }
+
+                std::string updateLabel = newer ? omni::trf("ATUALIZAR PARA A {}", {ui.latest}) : std::string(omni::tr("ATUALIZAR"));
+                if (ui.install == upd::Install::Downloading || ui.install == upd::Install::Verifying)
+                    updateLabel = omni::tr("BAIXANDO...");
+                const std::string labels[kUCount] = {updateLabel, omni::tr("PROCURAR DE NOVO"), omni::tr("VOLTAR À VERSÃO ANTERIOR")};
+                for (int i = 0; i < kUCount; ++i)
+                    smallButton(itemMin[i], itemMax[i], labels[i].c_str(), updateSel == i && confirm == 0, enabledItem[i]);
+                float ry = itemMax[kURollback].y + 12.0f;
+                const std::string rollbackNote = rollbackText.empty()
+                                                     ? std::string("Ainda não há versão anterior guardada: ela é guardada ao atualizar.")
+                                                     : omni::trf("Versão guardada para voltar: {}.", {rollbackText});
+                for (const std::string &l : omni::wrap(OFont::Text500, 20.0f, omni::tr(rollbackNote), colWidth))
+                {
+                    omni::text(OFont::Text500, 20.0f, ImVec2(left, ry), rgba(169, 214, 154), l.c_str());
+                    ry += 25.0f;
+                }
+            }
+
+            // Coluna da direita: o que mudou.
+            {
+                omni::rectFilled(boxMin, boxMax, rgba(6, 18, 4, 0.85f));
+                omni::rect(boxMin, boxMax, rgba(62, 122, 38), 2.0f);
+                omni::text(OFont::Title, 24.0f, ImVec2(boxMin.x + 32.0f, boxMin.y + 24.0f), green(), notesTitle.c_str());
+                omni::rectFilled(ImVec2(boxMin.x + 32.0f, boxMin.y + 64.0f), ImVec2(boxMax.x - 32.0f, boxMin.y + 66.0f), rgba(124, 255, 58, 0.35f));
+                const int first = static_cast<int>(notesScroll);
+                float ny = boxMin.y + 80.0f;
+                for (int i = first; i < static_cast<int>(noteLines.size()) && i < first + visibleLines; ++i)
+                {
+                    omni::text(OFont::Text500, 23.0f, ImVec2(boxMin.x + 32.0f, ny), rgba(223, 255, 208), noteLines[i].c_str());
+                    ny += lineHeight;
+                }
+                if (maxScroll > 0)
+                {
+                    // Barra de rolagem.
+                    const float trackTop = boxMin.y + 80.0f, trackBottom = boxMax.y - 16.0f;
+                    const float span = trackBottom - trackTop;
+                    const float thumb = std::max(40.0f, span * visibleLines / static_cast<float>(noteLines.size()));
+                    const float at = trackTop + (span - thumb) * (notesScroll / maxScroll);
+                    omni::rectFilled(ImVec2(boxMax.x - 18.0f, trackTop), ImVec2(boxMax.x - 12.0f, trackBottom), rgba(124, 255, 58, 0.15f));
+                    omni::rectFilled(ImVec2(boxMax.x - 18.0f, at), ImVec2(boxMax.x - 12.0f, at + thumb), green(0.8f));
+                }
+                const char *safe = "Saves, configurações, os arquivos do jogo e os pacotes nunca são trocados.";
+                omni::text(OFont::Text500, 20.0f, ImVec2(boxMin.x, boxMax.y + 14.0f), rgba(127, 174, 106), safe);
+            }
+
+            // Confirmação
+            if (confirm != 0)
+            {
+                omni::rectFilled(ImVec2(0.0f, 0.0f), ImVec2(omni::kWidth, omni::kHeight), rgba(0, 0, 0, 0.72f));
+                omni::panel(ImVec2(560.0f, 340.0f), ImVec2(800.0f, 400.0f));
+                const std::string title = confirm == 1 ? omni::trf("ATUALIZAR PARA A {}?", {ui.latest})
+                                                       : omni::trf("VOLTAR PARA A {}?", {rollbackText});
+                omni::TextFx fx;
+                fx.glow = green(0.8f);
+                fx.glowRadius = 8.0f;
+                float cy = 384.0f;
+                for (const std::string &l : omni::wrap(OFont::Title, 30.0f, title, 700.0f))
+                {
+                    omni::textFx(OFont::Title, 30.0f, ImVec2(610.0f, cy), IM_COL32_WHITE, l.c_str(), fx);
+                    cy += 40.0f;
+                }
+                cy += 12.0f;
+                const char *body = confirm == 1
+                                       ? "O jogo baixa a versão nova, confere o arquivo, fecha, troca os arquivos e abre de novo. "
+                                         "Uma cópia da versão atual fica guardada para voltar, se der problema."
+                                       : "O jogo fecha, põe de volta os arquivos guardados na última atualização e abre de novo.";
+                for (const std::string &l : omni::wrap(OFont::Text500, 22.0f, omni::tr(body), 700.0f))
+                {
+                    omni::text(OFont::Text500, 22.0f, ImVec2(610.0f, cy), rgba(223, 255, 208), l.c_str());
+                    cy += 28.0f;
+                }
+                smallButton(ImVec2(700.0f, 640.0f), ImVec2(940.0f, 700.0f), confirm == 1 ? "ATUALIZAR" : "VOLTAR", confirmSel == 0, true);
+                smallButton(ImVec2(980.0f, 640.0f), ImVec2(1220.0f, 700.0f), "CANCELAR", confirmSel == 1, true);
             }
             omni::endFrame();
         }

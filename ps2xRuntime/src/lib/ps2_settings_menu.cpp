@@ -4,6 +4,7 @@
 #include "ps2_runtime.h"
 #include "ps2_win_dialogs.h"
 #include "runtime/ps2_hd_pack.h"
+#include "runtime/ps2_update.h"
 #include "runtime/ps2_settings.h"
 
 #include "imgui.h"
@@ -28,12 +29,15 @@ namespace
     enum Action
     {
         kDownloadHd = 1,
+        kDownloadMusic,
         kOpenHdFolder,
         kCreateShortcut,
         kChangeMemcard,
         kRestoreAll,
         kRestartApp,
         kOpenSettingsFolder,
+        kOpenGameFiles,
+        kRestartAsk, // F1 no jogo: Reiniciar pede confirmação (aperte de novo)
     };
 
     struct CategoryInfo
@@ -47,12 +51,21 @@ namespace
     // Ordem da roda: Vídeo no topo. Idioma, Saves e Hacks ficam dentro de Avançado.
     const CategoryInfo kCategories[PS2SettingsMenu::CategoryCount] = {
         {"Vídeo", "video", omni::Icon::Video, "Resolução, janela, filtros, nitidez e o pacote HD na tela."},
-        {"Pacote HD", nullptr, omni::Icon::HdPack, "Vídeos e texturas ampliados em 4x: baixar, atualizar e abrir a pasta."},
+        {"Arquivos do jogo", nullptr, omni::Icon::Saves, "ISO do jogo, pacotes e a pasta dos saves."},
         {"Desempenho", "performance", omni::Icon::Performance, "Threads do renderizador e do VU1, e o contador de FPS."},
         {"Áudio", "audio", omni::Icon::Audio, "Volume geral do jogo e sons do menu."},
         {"Controles", nullptr, omni::Icon::Controls, "Teclas do teclado para cada botão do controle do PS2."},
         {"Avançado", nullptr, omni::Icon::Advanced, "Idioma, saves, hacks e o painel de depuração (F2)."},
     };
+
+    // Os pacotes não ficam na roda: só abrem pelo botão Pacotes da tela inicial (17/12/2026).
+    const CategoryInfo kHdPackInfo = {"Pacotes", nullptr, omni::Icon::HdPack,
+                                      "Pacote HD e música dublada: baixar, atualizar e abrir a pasta."};
+
+    const CategoryInfo &infoOf(int category)
+    {
+        return category == PS2SettingsMenu::HdPack ? kHdPackInfo : kCategories[category];
+    }
 
     const settings::Definition *def(const void *p)
     {
@@ -169,6 +182,9 @@ namespace
         return list;
     }
 
+    // Botão REINICIAR O JOGO na roda do F1 (só no jogo; a tela inicial tem o seu).
+    const ImVec2 kRestartMin(60.0f, 850.0f), kRestartMax(420.0f, 906.0f);
+
     int wrapIndex(int value, int count)
     {
         return ((value % count) + count) % count;
@@ -193,7 +209,14 @@ void PS2SettingsMenu::open(bool standalone, int category)
     m_capture = -1;
     m_row = 0;
     m_scroll = 0;
-    if (category >= 0)
+    m_hdOnly = category == HdPack;
+    m_wantGameFiles = false;
+    if (m_hdOnly)
+    {
+        m_panel = true;
+        m_open = 1.0f;
+    }
+    else if (category >= 0)
     {
         selectCategory(category, false);
         m_rotation = static_cast<float>(m_target);
@@ -325,6 +348,7 @@ std::vector<PS2SettingsMenu::Row> PS2SettingsMenu::rows(int category) const
     {
         size_t videos = 0, textures = 0;
         ps2x::hdpack::count(rootDirectory(), videos, textures);
+        addHeader("Pacote HD");
         addInfo("Instalado",
                 videos || textures ? omni::trf("{} vídeos • {} texturas", {std::to_string(videos), std::to_string(textures)})
                                    : "Nada instalado",
@@ -343,20 +367,48 @@ std::vector<PS2SettingsMenu::Row> PS2SettingsMenu::rows(int category) const
         default: break;
         }
         addAction(kDownloadHd, videos || textures ? "Baixar de novo / atualizar" : "Baixar pacote HD", state, help);
-        addAction(kOpenHdFolder, "Abrir pasta do HD", "Abrir", "Abre a pasta mods no Explorador de Arquivos.");
+        addHeader("Música dublada");
+        {
+            const bool installed = ps2x::update::musicInstalled(rootDirectory());
+            addInfo("Instalado", installed ? "Abertura em português" : "Nada instalado",
+                    "A abertura do jogo cantada em português. Fica fora do port e é baixada à parte, do GitHub, para a pasta mods. Para ligar ou desligar: Configurações, Áudio, Música dublada.");
+            std::string musicMessage;
+            const ps2x::update::Music music = ps2x::update::musicState(&musicMessage);
+            std::string musicState = "Baixar";
+            std::string musicHelp = "Baixa a abertura dublada (4 MB) em segundo plano. Ela toca quando o idioma é português.";
+            switch (music)
+            {
+            case ps2x::update::Music::Downloading: musicState = "Baixando"; break;
+            case ps2x::update::Music::Done: musicState = "Instalado"; musicHelp = musicMessage; break;
+            case ps2x::update::Music::Failed: musicState = "Falhou"; musicHelp = musicMessage; break;
+            default: break;
+            }
+            addAction(kDownloadMusic, installed ? "Baixar de novo / atualizar" : "Baixar música dublada", musicState, musicHelp);
+        }
+        addHeader("Geral");
+        addAction(kOpenHdFolder, "Abrir pasta dos pacotes", "Abrir", "Abre a pasta mods no Explorador de Arquivos.");
         addAction(kCreateShortcut, "Atalho na Área de Trabalho", "Criar",
                   g_shortcutMessage.empty() ? "Cria um atalho para o jogo na Área de Trabalho, com o ícone do logo quando o pacote HD está instalado."
                                             : g_shortcutMessage);
         addInfo("Origem", "GitHub (release)", omni::trf("Origem: {}", {ps2x::hdpack::url()}));
         addInfo("Créditos", "Cartoon Network, HVS, D3",
                 "Ben 10: Protector of Earth e seus personagens, imagens, vídeos e marcas pertencem aos seus detentores "
-                "(Cartoon Network, High Voltage Software e D3Publisher). O pacote HD só amplia o conteúdo do próprio jogo, "
+                "(Cartoon Network, High Voltage Software e D3Publisher). A música dublada pertence aos seus detentores. O pacote HD só amplia o conteúdo do próprio jogo, "
                 "sem fins comerciais, e precisa de uma cópia original. Ampliação feita com Video2X e Real-ESRGAN.");
         addInfo("Aviso de remoção", "Abra uma issue",
                 "Se você detém os direitos deste conteúdo e quer que ele saia do ar, abra uma issue no repositório do "
                 "pacote: ele será removido.");
         break;
     }
+    case GameFiles:
+        if (m_standalone)
+            addAction(kOpenGameFiles, "Abrir Arquivos do jogo", "Abrir",
+                      "Escolher a ISO do jogo, baixar os pacotes e trocar a pasta dos saves.");
+        else
+            addInfo("Arquivos do jogo", "Na tela inicial",
+                    "A ISO, os pacotes e a pasta dos saves ficam em Configurações > Arquivos do jogo, na tela inicial "
+                    "(antes de apertar JOGAR).");
+        break;
     case Controls:
     {
         const auto &buttons = settings::padButtons();
@@ -426,6 +478,10 @@ void PS2SettingsMenu::runAction(int action)
         ps2x::hdpack::start(rootDirectory());
         omni::play(omni::Sound::Confirm);
         break;
+    case kDownloadMusic:
+        ps2x::update::startMusic(rootDirectory());
+        omni::play(omni::Sound::Confirm);
+        break;
     case kOpenHdFolder:
     {
         std::error_code error;
@@ -435,6 +491,24 @@ void PS2SettingsMenu::runAction(int action)
         omni::play(omni::Sound::Confirm);
         break;
     }
+    case kRestartAsk:
+        if (omni::now() < m_restartUntil)
+        {
+            m_restartUntil = 0;
+            runAction(kRestartApp);
+        }
+        else
+        {
+            m_restartUntil = omni::now() + 3.0;
+            m_toast = "Aperte de novo para reiniciar. O que não foi salvo no memory card se perde.";
+            m_toastUntil = m_restartUntil;
+            omni::play(omni::Sound::Toggle);
+        }
+        break;
+    case kOpenGameFiles:        omni::play(omni::Sound::Confirm);
+        m_wantGameFiles = true;
+        close();
+        break;
     case kRestartApp:
         settings::save();
         if (ps2x::dialogs::relaunch())
@@ -641,7 +715,7 @@ void PS2SettingsMenu::drawFrame()
         }
     }
 
-    const int category = wrapIndex(m_target, CategoryCount);
+    const int category = m_hdOnly ? static_cast<int>(HdPack) : wrapIndex(m_target, CategoryCount);
     const std::vector<Row> list = m_panel ? rows(category) : std::vector<Row>();
     const bool dialogOpen = ps2x::dialogs::busy();
 
@@ -680,6 +754,12 @@ void PS2SettingsMenu::drawFrame()
                 selectCategory(hit, true);
                 omni::play(omni::Sound::Move);
             }
+            else if ((nav.confirm || clickedOpen || hit == category) && category == GameFiles && m_standalone)
+            {
+                // Arquivos do jogo é uma tela da tela inicial: o menu fecha e ela abre.
+                runAction(kOpenGameFiles);
+                return;
+            }
             else if (nav.confirm || clickedOpen || hit == category)
             {
                 m_panel = true;
@@ -687,6 +767,8 @@ void PS2SettingsMenu::drawFrame()
                 m_scroll = 0;
                 omni::play(omni::Sound::Confirm);
             }
+            else if (!m_standalone && (nav.clear || (nav.click && omni::inside(nav.mouse, kRestartMin, kRestartMax))))
+                runAction(kRestartAsk);
             else if (nav.back || nav.rightClick)
             {
                 omni::play(omni::Sound::Back);
@@ -697,15 +779,21 @@ void PS2SettingsMenu::drawFrame()
         else
         {
             const int count = static_cast<int>(list.size());
-            if (nav.l1 || nav.r1)
+            if ((nav.l1 || nav.r1) && !m_hdOnly)
             {
                 selectCategory(m_target + (nav.l1 ? -1 : 1), true);
                 omni::play(omni::Sound::Move);
             }
             else if (nav.back || nav.rightClick)
             {
-                m_panel = false;
                 omni::play(omni::Sound::Back);
+                if (m_hdOnly)
+                {
+                    // Aberto pelo botão Pacotes: volta direto à tela inicial.
+                    close();
+                    return;
+                }
+                m_panel = false;
             }
             else if (count > 0)
             {
@@ -789,12 +877,16 @@ void PS2SettingsMenu::drawFrame()
                        {omni::Prompt::LeftRight, "Mudar", ""},
                        {omni::Prompt::Circle, "Voltar", ""}};
     }
+    if (!m_panel && m_capture < 0 && !m_standalone)
+        prompts.insert(prompts.end() - 1, {omni::Prompt::Triangle, "Reiniciar", ""});
     omni::chrome("CONFIGURAÇÕES", nullptr, prompts);
     drawDial(t);
     if (t < 0.999f)
         drawCard(1.0f - t);
     if (t > 0.001f)
         drawPanel(t);
+    if (!m_standalone && t < 0.01f)
+        omni::slantButton(kRestartMin, kRestartMax, 14.0f, "REINICIAR O JOGO", 24.0f, now < m_restartUntil, omni::Prompt::Triangle);
     if (!m_toast.empty() && now < m_toastUntil)
     {
         const ImVec2 dim = omni::measure(omni::Font::Text700, 24.0f, m_toast.c_str());
@@ -813,7 +905,7 @@ void PS2SettingsMenu::drawDial(float t)
     if (t > 0.5f)
     {
         const float alpha = (t - 0.5f) * 2.0f;
-        const std::string name = omni::upper(kCategories[wrapIndex(m_target, CategoryCount)].title);
+        const std::string name = omni::upper(infoOf(m_hdOnly ? static_cast<int>(HdPack) : wrapIndex(m_target, CategoryCount)).title);
         const ImVec2 dim = omni::measure(omni::Font::Title, 34.0f, name.c_str());
         omni::TextFx fx;
         fx.glow = green(0.9f * alpha);
@@ -1006,8 +1098,8 @@ void PS2SettingsMenu::drawControls(const std::vector<Row> &list, float x, float 
 
 void PS2SettingsMenu::drawPanel(float t)
 {
-    const int category = wrapIndex(m_target, CategoryCount);
-    const CategoryInfo &info = kCategories[category];
+    const int category = m_hdOnly ? static_cast<int>(HdPack) : wrapIndex(m_target, CategoryCount);
+    const CategoryInfo &info = infoOf(category);
     const std::vector<Row> list = rows(category);
     const int count = static_cast<int>(list.size());
     m_row = std::clamp(m_row, 0, std::max(0, count - 1));
@@ -1048,7 +1140,8 @@ void PS2SettingsMenu::drawPanel(float t)
     omni::panel(pos, ImVec2(width, height), alpha);
     const ImVec2 at(pos.x + 46.0f, pos.y + 34.0f);
     header(info, at, inner, alpha);
-    // Categorias vizinhas (L1/R1)
+    // Categorias vizinhas (L1/R1); o pacote HD aberto pela tela inicial fica sozinho.
+    if (!m_hdOnly)
     {
         const std::string prev = omni::upper(kCategories[wrapIndex(category - 1, CategoryCount)].title);
         const std::string next = omni::upper(kCategories[wrapIndex(category + 1, CategoryCount)].title);

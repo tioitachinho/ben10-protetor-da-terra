@@ -1,5 +1,13 @@
 Ben 10: Protetor da Terra para PC - o que mudou em cada versão (a primeira seção é a versão instalada)
 
+## 0.1.1
+- Atualização pela tela inicial: o jogo avisa quando sai uma versão nova no GitHub, mostra o que mudou, baixa, confere e instala quando você confirma. Se algo der errado, o botão "Voltar à versão anterior" põe a versão de antes de volta.
+- Saves, configurações, os arquivos do jogo e os pacotes nunca são trocados pela atualização.
+- "Arquivos do jogo" (ISO, pacotes e saves) agora fica dentro de Configurações.
+- Novo botão "Pacotes" na tela inicial: pacote HD e música dublada, cada um com o seu download. Em "Arquivos do jogo", um clique baixa os dois.
+- Música dublada: a abertura em português toca quando o idioma é português e volta para a original em inglês. Dá para desligar em Configurações > Áudio.
+- Menu F1 no jogo: botão "Reiniciar o jogo" (△, Delete ou clique; aperte de novo para confirmar).
+
 ## 0.1.0
 - Primeira versão pública.
 - O jogo inteiro roda nativo no Windows, a 50 quadros por segundo (PAL), com renderização em Vulkan e resolução interna 2x suavizada.

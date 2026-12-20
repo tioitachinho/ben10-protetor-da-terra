@@ -393,6 +393,7 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_settings.cpp
     src/lib/ps2_hd_video.cpp
     src/lib/ps2_hd_pack.cpp
+    src/lib/ps2_update.cpp
     src/lib/ps2_rom_device.cpp
     src/lib/ps2_vfs.cpp
     src/lib/ps2_runtime.cpp
@@ -438,6 +439,18 @@ endif()
 target_compile_definitions(ps2_runtime PRIVATE
     PS2X_HAS_FFMPEG=$<BOOL:${PS2X_ENABLE_FFMPEG}>
 )
+
+# Atualizacao pela tela inicial (ps2_update.cpp): a versao deste build e o script que troca os arquivos,
+# embutido no exe (tools/Atualizar-Ben10.ps1 vira uma string; o exe o grava em .atualizacao\ ao atualizar).
+set(PS2X_VERSAO "0.1.0" CACHE STRING "Versao do port mostrada na tela inicial e comparada com as releases do GitHub")
+set(PS2X_UPDATE_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/tools/Atualizar-Ben10.ps1")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PS2X_UPDATE_SCRIPT}")
+file(READ "${PS2X_UPDATE_SCRIPT}" PS2X_UPDATE_SCRIPT_TEXT)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/ps2_update_script.inc.tmp" "R\"PS2XSCRIPT(${PS2X_UPDATE_SCRIPT_TEXT})PS2XSCRIPT\"\n")
+file(COPY_FILE "${CMAKE_CURRENT_BINARY_DIR}/generated/ps2_update_script.inc.tmp"
+     "${CMAKE_CURRENT_BINARY_DIR}/generated/ps2_update_script.inc" ONLY_IF_DIFFERENT)
+target_include_directories(ps2_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set_source_files_properties(src/lib/ps2_update.cpp PROPERTIES COMPILE_DEFINITIONS "PS2X_VERSAO=\"${PS2X_VERSAO}\"")
 
 file(GLOB_RECURSE KERNEL_SRC_FILES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/lib/Kernel/*.cpp"

@@ -1,7 +1,7 @@
 Primeira versão pública do port para PC de Ben 10: Protetor da Terra (PS2, Europa), feito por recompilação estática com o PS2Recomp. Você fornece somente a ISO da sua cópia do jogo.
 
 ## Novidades
-- Jogo inteiro rodando nativo no Windows a 50 quadros por segundo (PAL), com renderização em Vulkan e resolução interna 2x suavizada.
+- Jogo inteiro rodando nativo no Windows a 50 quadros por segundo (PAL), com renderização em Vulkan e resolução interna de até 4x.
 - Tradução completa para português do Brasil, incluída no pacote.
 - Tela inicial própria: escolha a ISO uma vez e os arquivos são extraídos para a pasta `jogo`; depois é só apertar JOGAR.
 - F1 durante o jogo abre as configurações (vídeo, áudio, controle, idioma, saves).
@@ -10,7 +10,7 @@ Primeira versão pública do port para PC de Ben 10: Protetor da Terra (PS2, Eur
 ## English
 First public release of the PC port of Ben 10: Protector of Earth (PS2, Europe), made by static recompilation with PS2Recomp. You only provide the ISO of your own copy.
 
-- Full game running natively on Windows at 50 fps (PAL), Vulkan rendering, 2x smoothed internal resolution.
+- Full game running natively on Windows at 50 fps (PAL), Vulkan rendering, up to 4x internal resolution.
 - Complete Brazilian Portuguese translation included.
 - Own start screen: pick the ISO once, files are extracted to `jogo`, then press PLAY.
 - F1 in game opens the settings.

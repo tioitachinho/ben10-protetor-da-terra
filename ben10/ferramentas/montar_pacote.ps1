@@ -86,10 +86,17 @@ $extra = Join-Path $PSScriptRoot "publicacao\licencas_extra"
 if (Test-Path $extra) { Copy-Item (Join-Path $extra "*") $lic } else { $faltando += "licencas_extra" }
 $avisos = Join-Path $PSScriptRoot "publicacao\AVISOS_DE_TERCEIROS.md"
 if (Test-Path $avisos) { Copy-Item $avisos (Join-Path $Destino "AVISOS-DE-TERCEIROS.md") } else { $faltando += "AVISOS_DE_TERCEIROS.md" }
+# Creditos, novidades e a licenca do port na raiz (como no WWE Collection).
+foreach ($par in @(@("publicacao\CREDITOS.md","CREDITOS.md"), @("publicacao\NOVIDADES.txt","NOVIDADES.txt"))) {
+    $o = Join-Path $PSScriptRoot $par[0]
+    if (Test-Path $o) { Copy-Item $o (Join-Path $Destino $par[1]) } else { $faltando += $par[1] }
+}
+Copy-Item (Join-Path $raiz "ferramentas\PS2Recomp\LICENSE") (Join-Path $Destino "LICENSE")
 
-# 5. LEIA-ME.
+# 5. LEIA-ME. A versao sai da primeira secao do NOVIDADES.txt, para nunca ficar para tras.
+$versao = (Select-String (Join-Path $PSScriptRoot "publicacao\NOVIDADES.txt") -Pattern "^## (\S+)" | Select-Object -First 1).Matches[0].Groups[1].Value
 $leia = @"
-BEN 10: PROTETOR DA TERRA - port para PC (recompilacao estatica) - versao 0.1.0
+BEN 10: PROTETOR DA TERRA - port para PC (recompilacao estatica) - versao $versao
 ===================================================================================
 
 Este pacote NAO contem o jogo. Voce precisa da sua propria copia do disco
@@ -108,7 +115,13 @@ sendo preparados); depois ficam guardados na pasta "cache".
 Pastas criadas pelo jogo: jogo (arquivos do disco, saves em jogo\mc0, settings.ini),
 cache (shaders), logs (capturas F12 e registros).
 
-Pacote HD (videos e texturas ampliados) e opcional e separado: aba "Pacote HD" no F1.
+Pacotes opcionais e separados: Pacote HD (videos e texturas ampliados) e a musica dublada
+da abertura. Baixe pelo botao "Pacotes" da tela inicial.
+
+Atualizacao: ao abrir, o jogo consulta o GitHub do projeto para ver se ha versao nova.
+Nada e instalado sem voce confirmar no botao "Atualizacao" da tela inicial.
+Quem tem a versao 0.1.0: extraia este zip por cima da pasta antiga e aceite substituir.
+Saves, configuracoes, arquivos do jogo e pacotes ficam como estao.
 
 Licencas: codigo do port sob GPL-3.0; demais componentes na pasta "licencas".
 Ben 10 e marcas relacionadas pertencem aos seus donos. Projeto de fas, sem fins lucrativos.

@@ -23,17 +23,25 @@ public:
     void drawFrame();
 
     bool isVisible() const { return m_visible; }
+    // Tela inicial: o jogador escolheu Configurações > Arquivos do jogo (lido uma vez).
+    bool takeGameFilesRequest()
+    {
+        const bool want = m_wantGameFiles;
+        m_wantGameFiles = false;
+        return want;
+    }
 
     // Categorias, na ordem da roda.
     enum Category
     {
         Video,
-        HdPack,
+        GameFiles, // só na tela inicial: abre a tela Arquivos do jogo
         Performance,
         Audio,
         Controls,
         Advanced, // também Idioma, Saves e Hacks (17/12/2026)
         CategoryCount,
+        HdPack = CategoryCount, // fora da roda: só pelo botão Pacotes da tela inicial
     };
 
 private:
@@ -71,6 +79,9 @@ private:
     bool m_visible = false;
     bool m_standalone = false;
     bool m_panel = false;      // categoria aberta
+    bool m_hdOnly = false;     // aberto pelo botão Pacotes: só a página dos pacotes
+    bool m_wantGameFiles = false;
+    double m_restartUntil = 0; // F1: "aperte de novo para reiniciar"
     float m_open = 0.0f;       // 0 roda .. 1 painel (animado)
     int m_target = 0;          // categoria no topo (sem módulo, para a roda girar pelo lado certo)
     float m_rotation = 0.0f;   // rotação mostrada

@@ -387,6 +387,9 @@ namespace ps2x::settings
             // Áudio
             add({"audio", "volume", "Volume geral", "Volume de saída do jogo.", Kind::Number, "100", nullptr, {}, {}, 0,
                  100, nullptr, true});
+            add({"audio", "dubbed_music", "Música dublada",
+                 "Toca a abertura dublada quando o idioma é português. Precisa do pacote da música (tela inicial, botão Pacotes). Em inglês, ou com esta opção desligada, toca a original.",
+                 Kind::Bool, "true", nullptr, {}, {}, 0, 0, nullptr, true});
             // Áudio: sons do menu, ao mover entre as opções e ao confirmar.
             add({"audio", "menu_sounds", "Sons do menu",
                  "Bip ao mover entre as opções e som ao confirmar, voltar ou dar erro, no launcher e no menu F1.",

@@ -1,6 +1,7 @@
 #include "ps2_cd_overlay.h"
 
 #include "ps2_runtime.h"
+#include "runtime/ps2_update.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -33,11 +34,11 @@ namespace ps2x::cdoverlay
             bool loading = false;
         };
 
-        std::once_flag g_once;
         std::vector<Entry> g_entries;
 
         void load()
         {
+            g_entries.clear();
             if (const char *env = std::getenv("PS2X_CD_OVERLAY"); env && env[0] == '0')
                 return;
             const std::filesystem::path dir =
@@ -92,16 +93,27 @@ namespace ps2x::cdoverlay
 
     void apply(uint32_t lsn, uint8_t *data, size_t size)
     {
-        std::call_once(g_once, load);
         static const bool trace = std::getenv("PS2X_CD_OVERLAY_TRACE") != nullptr;
         if (trace)
             std::cerr << "[cd-overlay:read] lsn=" << lsn << " bytes=" << size << std::endl;
-        if (g_entries.empty() || !data || size == 0)
+        if (!data || size == 0)
+            return;
+        // mods/disco e a abertura dublada: so em portugues (a troca de idioma vale na proxima leitura).
+        if (!ps2x::update::musicWanted())
             return;
         const uint64_t begin = static_cast<uint64_t>(lsn) * kSector;
         const uint64_t end = begin + size;
         static std::mutex stateMutex;
         std::lock_guard<std::mutex> lock(stateMutex);
+        // Le a lista na primeira vez e de novo quando o download da musica termina.
+        static bool loaded = false;
+        static unsigned generation = 0;
+        if (const unsigned current = ps2x::update::musicGeneration(); !loaded || current != generation)
+        {
+            loaded = true;
+            generation = current;
+            load();
+        }
         const uint64_t firstSector = lsn;
         const uint64_t lastSector = lsn + (size + kSector - 1) / kSector - 1;
         for (Entry &entry : g_entries)
