@@ -1,5 +1,17 @@
 Ben 10: Protetor da Terra para PC - o que mudou em cada versão (a primeira seção é a versão instalada)
 
+## 0.1.2
+- Ícones dos botões: em Configurações > Controles, escolha PlayStation, Xbox ou Nintendo. Os botões mostrados no jogo e nos menus mudam na hora, com ou sem o pacote HD. Só o desenho muda: cada ícone mostra o botão que fica na mesma posição do seu controle. O desenho do controle em Opções > Controle também muda.
+- A tela "Atualização" agora aparece em inglês quando o idioma é English.
+- Novo botão "Informar problema" na tela inicial e no menu F1: abre no navegador uma issue do GitHub já com a versão, a placa de vídeo e as opções. Nada é enviado sozinho: você revisa e envia pelo site, com a sua conta do GitHub.
+- F11 alterna entre tela cheia e janela, na tela inicial e no jogo.
+
+### English
+- Button icons: in Settings > Controls, pick PlayStation, Xbox or Nintendo. The buttons shown in the game and in the menus change at once, with or without the HD pack. Only the drawing changes: each icon shows the button in the same position on your controller. The controller picture in Options > Controller changes too.
+- The "Update" screen is now in English when the language is English.
+- New "Report a problem" button on the start screen and in the F1 menu: it opens a GitHub issue in the browser, already filled with the version, the graphics card and the options. Nothing is sent by itself: you review and send it on the site, with your GitHub account.
+- F11 switches between fullscreen and window, on the start screen and in the game.
+
 ## 0.1.1
 - Atualização pela tela inicial: o jogo avisa quando sai uma versão nova no GitHub, mostra o que mudou, baixa, confere e instala quando você confirma. Se algo der errado, o botão "Voltar à versão anterior" põe a versão de antes de volta.
 - Saves, configurações, os arquivos do jogo e os pacotes nunca são trocados pela atualização.

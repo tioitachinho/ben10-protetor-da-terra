@@ -5,7 +5,10 @@
 #include "ps2_win_dialogs.h"
 #include "runtime/ps2_hd_pack.h"
 #include "runtime/ps2_update.h"
+#include "runtime/ps2_report.h"
+#include "runtime/ps2_window_mode.h"
 #include "runtime/ps2_settings.h"
+#include "runtime/ps2_button_icons.h"
 
 #include "imgui.h"
 #include "raylib.h"
@@ -37,6 +40,7 @@ namespace
         kRestartApp,
         kOpenSettingsFolder,
         kOpenGameFiles,
+        kReportAsk,  // F1 no jogo: Informar problema também pede confirmação (abre o navegador)
         kRestartAsk, // F1 no jogo: Reiniciar pede confirmação (aperte de novo)
     };
 
@@ -54,7 +58,7 @@ namespace
         {"Arquivos do jogo", nullptr, omni::Icon::Saves, "ISO do jogo, pacotes e a pasta dos saves."},
         {"Desempenho", "performance", omni::Icon::Performance, "Threads do renderizador e do VU1, e o contador de FPS."},
         {"Áudio", "audio", omni::Icon::Audio, "Volume geral do jogo e sons do menu."},
-        {"Controles", nullptr, omni::Icon::Controls, "Teclas do teclado para cada botão do controle do PS2."},
+        {"Controles", nullptr, omni::Icon::Controls, "Ícones dos botões e as teclas do teclado para cada botão do controle."},
         {"Avançado", nullptr, omni::Icon::Advanced, "Idioma, saves, hacks e o painel de depuração (F2)."},
     };
 
@@ -183,7 +187,8 @@ namespace
     }
 
     // Botão REINICIAR O JOGO na roda do F1 (só no jogo; a tela inicial tem o seu).
-    const ImVec2 kRestartMin(60.0f, 850.0f), kRestartMax(420.0f, 906.0f);
+    const ImVec2 kReportMin(60.0f, 796.0f), kReportMax(420.0f, 846.0f);
+    const ImVec2 kRestartMin(60.0f, 858.0f), kRestartMax(420.0f, 908.0f);
 
     int wrapIndex(int value, int count)
     {
@@ -254,6 +259,8 @@ void PS2SettingsMenu::draw(PS2Runtime &runtime)
         omni::setRoot(m_root);
     }
     omni::poll();
+    if (!m_standalone && omni::testF11())
+        ps2x::window_mode::toggle();
     const bool toggle = IsKeyPressed(KEY_F1) || omni::nav().guide || omni::testF1();
     if (toggle)
     {
@@ -411,6 +418,7 @@ std::vector<PS2SettingsMenu::Row> PS2SettingsMenu::rows(int category) const
         break;
     case Controls:
     {
+        addSection("input"); // primeira linha: ícones dos botões (largura inteira em drawControls)
         const auto &buttons = settings::padButtons();
         for (size_t i = 0; i < buttons.size(); ++i)
         {
@@ -418,8 +426,10 @@ std::vector<PS2SettingsMenu::Row> PS2SettingsMenu::rows(int category) const
             row.type = Row::Key;
             row.id = static_cast<int>(i);
             row.label = buttons[i].label;
+            if (const std::string name = ps2x::icons::label(buttons[i].key); !name.empty())
+                row.label = name;
             row.value = settings::get("controls", buttons[i].key);
-            row.help = "Teclas do teclado para cada botão do controle do PS2. Cada botão aceita mais de uma tecla. Um "
+            row.help = "Teclas do teclado para cada botão do controle. Cada botão aceita mais de uma tecla. Um "
                        "controle conectado funciona junto, com o mapa padrão. F1 abre este menu e F2 o painel de depuração.";
             list.push_back(row);
         }
@@ -491,6 +501,24 @@ void PS2SettingsMenu::runAction(int action)
         omni::play(omni::Sound::Confirm);
         break;
     }
+    case kReportAsk:
+        if (omni::now() < m_reportUntil)
+        {
+            m_reportUntil = 0;
+            const bool opened = ps2x::report::openIssue();
+            m_toast = opened ? "O GitHub abriu no navegador: conte o problema e envie por lá." : "Não deu para abrir o navegador.";
+            m_toastUntil = omni::now() + 4.0;
+            omni::play(opened ? omni::Sound::Confirm : omni::Sound::Error);
+        }
+        else
+        {
+            m_reportUntil = omni::now() + 3.0;
+            m_restartUntil = 0;
+            m_toast = "Aperte de novo para abrir o GitHub no navegador e informar o problema.";
+            m_toastUntil = m_reportUntil;
+            omni::play(omni::Sound::Toggle);
+        }
+        break;
     case kRestartAsk:
         if (omni::now() < m_restartUntil)
         {
@@ -500,6 +528,7 @@ void PS2SettingsMenu::runAction(int action)
         else
         {
             m_restartUntil = omni::now() + 3.0;
+            m_reportUntil = 0;
             m_toast = "Aperte de novo para reiniciar. O que não foi salvo no memory card se perde.";
             m_toastUntil = m_restartUntil;
             omni::play(omni::Sound::Toggle);
@@ -543,7 +572,10 @@ void PS2SettingsMenu::runAction(int action)
         else
         {
             m_confirmUntil = omni::now() + 3.0;
-            m_toast = "Aperte ✕ de novo para restaurar todos os padrões.";
+            {
+                const std::string cross = ps2x::icons::label("cross");
+                m_toast = omni::trf("Aperte {} de novo para restaurar todos os padrões.", {cross.empty() ? "✕" : cross});
+            }
             m_toastUntil = m_confirmUntil;
             omni::play(omni::Sound::Toggle);
         }
@@ -670,7 +702,7 @@ void PS2SettingsMenu::handleCapture()
         name = scripted;
     for (int code = GetKeyPressed(); code != 0 && name.empty(); code = GetKeyPressed())
     {
-        if (code == KEY_F1 || code == KEY_F2 || code == KEY_F12 || code == KEY_ESCAPE || code == KEY_BACKSPACE)
+        if (code == KEY_F1 || code == KEY_F2 || code == KEY_F11 || code == KEY_F12 || code == KEY_ESCAPE || code == KEY_BACKSPACE)
             continue;
         name = settings::keyName(code);
     }
@@ -769,6 +801,8 @@ void PS2SettingsMenu::drawFrame()
             }
             else if (!m_standalone && (nav.clear || (nav.click && omni::inside(nav.mouse, kRestartMin, kRestartMax))))
                 runAction(kRestartAsk);
+            else if (!m_standalone && (nav.restore || (nav.click && omni::inside(nav.mouse, kReportMin, kReportMax))))
+                runAction(kReportAsk);
             else if (nav.back || nav.rightClick)
             {
                 omni::play(omni::Sound::Back);
@@ -798,7 +832,7 @@ void PS2SettingsMenu::drawFrame()
             else if (count > 0)
             {
                 const bool twoColumns = category == Controls;
-                const int half = (count + 1) / 2;
+                const int keys = count - 1, half = (keys + 1) / 2; // Controles: a linha 0 é a dos ícones
                 int row = std::clamp(m_row, 0, count - 1);
                 if (nav.up || nav.wheel > 0.0f)
                 {
@@ -818,8 +852,8 @@ void PS2SettingsMenu::drawFrame()
                             break;
                     }
                 }
-                else if (twoColumns && (nav.left || nav.right))
-                    row = row < half ? std::min(row + half, count - 1) : row - half;
+                else if (twoColumns && row > 0 && (nav.left || nav.right))
+                    row = row <= half ? std::min(row + half, keys) : row - half;
                 else if (nav.left)
                     changeRow(list[static_cast<size_t>(row)], -1);
                 else if (nav.right)
@@ -858,7 +892,7 @@ void PS2SettingsMenu::drawFrame()
         prompts = {{omni::Prompt::LeftRight, "Girar", ""},
                    {omni::Prompt::Cross, "Abrir", ""},
                    {omni::Prompt::Circle, m_standalone ? "Voltar" : "Voltar ao jogo", ""}};
-    else if (category == Controls)
+    else if (category == Controls && m_row > 0)
         prompts = {{omni::Prompt::UpDown, "Escolher", ""},
                    {omni::Prompt::Cross, "Trocar tecla", ""},
                    {omni::Prompt::Key, "Limpar", "DEL"},
@@ -886,7 +920,10 @@ void PS2SettingsMenu::drawFrame()
     if (t > 0.001f)
         drawPanel(t);
     if (!m_standalone && t < 0.01f)
-        omni::slantButton(kRestartMin, kRestartMax, 14.0f, "REINICIAR O JOGO", 24.0f, now < m_restartUntil, omni::Prompt::Triangle);
+    {
+        omni::slantButton(kReportMin, kReportMax, 14.0f, "INFORMAR PROBLEMA", 20.0f, now < m_reportUntil, omni::Prompt::Square);
+        omni::slantButton(kRestartMin, kRestartMax, 14.0f, "REINICIAR O JOGO", 20.0f, now < m_restartUntil, omni::Prompt::Triangle);
+    }
     if (!m_toast.empty() && now < m_toastUntil)
     {
         const ImVec2 dim = omni::measure(omni::Font::Text700, 24.0f, m_toast.c_str());
@@ -1024,14 +1061,55 @@ void PS2SettingsMenu::drawCard(float alpha)
 void PS2SettingsMenu::drawControls(const std::vector<Row> &list, float x, float y, float width, float alpha)
 {
     const int count = static_cast<int>(list.size());
-    const int half = (count + 1) / 2;
+    const int half = count / 2;
     const float columnWidth = (width - 40.0f) * 0.5f;
     const omni::Nav &nav = omni::nav();
-    for (int i = 0; i < count; ++i)
+    // Linha 0: os ícones dos botões, na largura inteira, com os quatro botões desenhados.
+    if (count > 0)
+    {
+        const Row &row = list[0];
+        const ImVec2 rmin(x, y), rmax(x + width, y + 41.0f);
+        const float center = x + width - 253.0f, cy = y + 20.5f;
+        const bool inside = m_capture < 0 && omni::inside(nav.mouse, rmin, rmax);
+        if (nav.mouseMoved && inside)
+            m_row = 0;
+        const bool selected = m_row == 0;
+        if (selected)
+        {
+            omni::rectGradientH(rmin, ImVec2(x + width * 0.7f, rmax.y), rgba(124, 255, 58, 0.38f * alpha), rgba(124, 255, 58, 0.10f * alpha));
+            omni::rectGradientH(ImVec2(x + width * 0.7f, y), rmax, rgba(124, 255, 58, 0.10f * alpha), rgba(124, 255, 58, 0));
+            omni::rectFilled(rmin, ImVec2(x + 6.0f, rmax.y), green(alpha));
+            omni::rectGradientH(ImVec2(x, y + 39.0f), rmax, green(alpha), rgba(124, 255, 58, 0));
+        }
+        const ImVec2 ld = omni::measure(omni::Font::Text700, 27.0f, row.label.c_str());
+        omni::text(omni::Font::Text700, 27.0f, ImVec2(x + 18.0f, cy - ld.y * 0.5f),
+                   selected ? rgba(255, 255, 255, alpha) : rgba(207, 238, 194, alpha), row.label.c_str());
+        if (alpha > 0.6f) // os botões não têm transparência
+        {
+            float bx = x + ld.x + 70.0f;
+            for (const omni::Prompt::Kind kind : {omni::Prompt::Cross, omni::Prompt::Circle, omni::Prompt::Square, omni::Prompt::Triangle})
+            {
+                omni::buttonGlyph(kind, ImVec2(bx, cy), 32.0f);
+                bx += 42.0f;
+            }
+        }
+        const ImVec2 vd = omni::measure(omni::Font::Text700, 27.0f, row.value.c_str());
+        omni::text(omni::Font::Text700, 27.0f, ImVec2(center - vd.x * 0.5f, cy - vd.y * 0.5f), rgba(255, 255, 255, alpha), row.value.c_str());
+        const float side = 130.0f;
+        omni::arrow(ImVec2(center - side, cy), 18.0f, false, green((selected ? 1.0f : 0.55f) * alpha));
+        omni::arrow(ImVec2(center + side, cy), 18.0f, true, green((selected ? 1.0f : 0.55f) * alpha));
+        if (nav.click && inside)
+        {
+            m_row = 0;
+            changeRow(row, nav.mouse.x < center - side + 40.0f && nav.mouse.x > center - side - 40.0f ? -1 : 0);
+        }
+        y += 41.0f;
+    }
+    for (int i = 1; i < count; ++i)
     {
         const Row &row = list[static_cast<size_t>(i)];
-        const int column = i < half ? 0 : 1;
-        const int line = i < half ? i : i - half;
+        const int column = i <= half ? 0 : 1;
+        const int line = i <= half ? i - 1 : i - 1 - half;
         const float rx = x + column * (columnWidth + 40.0f), ry = y + line * 41.0f;
         const ImVec2 rmin(rx, ry), rmax(rx + columnWidth, ry + 41.0f);
         if (nav.mouseMoved && m_capture < 0 && omni::inside(nav.mouse, rmin, rmax))
@@ -1130,7 +1208,7 @@ void PS2SettingsMenu::drawPanel(float t)
     const std::vector<std::string> infoLines = omni::wrap(omni::Font::Text500, 24.0f, help, inner - infoLabel);
 
     const int maxRows = 13;
-    const int visible = controls ? (count + 1) / 2 : std::min(count, maxRows);
+    const int visible = controls ? count / 2 + 1 : std::min(count, maxRows);
     float rowsHeight = visible * 41.0f;
     if (audio)
         rowsHeight = 150.0f + std::max(0, count - 1) * 41.0f;
@@ -1158,7 +1236,9 @@ void PS2SettingsMenu::drawPanel(float t)
         x -= 22.0f + pd.x;
         omni::text(omni::Font::Text700, 24.0f, ImVec2(x, y), green(alpha), prev.c_str(), 2.0f);
         omni::arrow(ImVec2(x - 16.0f, y + pd.y * 0.5f), 18.0f, false, green(alpha));
-        const char *hint = "L1 / R1 trocam de categoria";
+        const std::string l1 = ps2x::icons::label("l1"), r1 = ps2x::icons::label("r1");
+        const std::string hintText = l1.empty() ? omni::tr("L1 / R1 trocam de categoria") : omni::trf("{} / {} trocam de categoria", {l1, r1});
+        const char *hint = hintText.c_str();
         const ImVec2 hd = omni::measure(omni::Font::Text700, 19.0f, hint, 2.0f);
         omni::text(omni::Font::Text700, 19.0f, ImVec2(right - hd.x, y + 34.0f), rgba(127, 174, 106, alpha), hint, 2.0f);
         // Mouse: clicar nos nomes troca de categoria.

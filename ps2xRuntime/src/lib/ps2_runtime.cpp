@@ -36,6 +36,7 @@
 #include <unordered_map>
 #include <sstream>
 #include "runtime/ps2_settings.h"
+#include "runtime/ps2_window_mode.h"
 #include "runtime/ps2_hd_video.h"
 #include "rlgl.h"
 
@@ -3179,15 +3180,11 @@ void main()
         int uniformFxaa = -1;
         int uniformSharpness = -1;
         float sharpness = 0.0f;
-        std::string window = "windowed";
-        bool windowKnown = false;
         std::string aspect = "4:3";
         std::string filter;
         int volume = -1;
         int vsync = -1;
         bool showFps = false;
-        int restoreWidth = 0;
-        int restoreHeight = 0;
         uint64_t fpsFrames = 0;
         double fpsTime = 0.0;
         float fps = 0.0f;
@@ -3195,40 +3192,7 @@ void main()
         void apply(Texture2D &frameTex)
         {
             namespace settings = ps2x::settings;
-            const std::string wantedWindow = settings::get("video", "window");
-            if (!windowKnown)
-            {
-                // A tela inicial pode ter deixado a janela em tela cheia.
-                window = IsWindowFullscreen() ? "fullscreen"
-                         : IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) ? "borderless"
-                                                                        : "windowed";
-                windowKnown = true;
-            }
-            if (wantedWindow != window)
-            {
-                if (window == "fullscreen")
-                    ToggleFullscreen();
-                else if (window == "borderless")
-                    ToggleBorderlessWindowed();
-                if (window != "windowed" && restoreWidth > 0)
-                    SetWindowSize(restoreWidth, restoreHeight);
-                if (wantedWindow != "windowed")
-                {
-                    restoreWidth = GetScreenWidth();
-                    restoreHeight = GetScreenHeight();
-                }
-                if (wantedWindow == "fullscreen")
-                {
-                    const int monitor = GetCurrentMonitor();
-                    SetWindowSize(GetMonitorWidth(monitor), GetMonitorHeight(monitor));
-                    ToggleFullscreen();
-                }
-                else if (wantedWindow == "borderless")
-                {
-                    ToggleBorderlessWindowed();
-                }
-                window = wantedWindow;
-            }
+            ps2x::window_mode::update();
             const int wantedVsync = settings::getBool("video", "vsync") ? 1 : 0;
             if (wantedVsync != vsync)
             {
@@ -3543,9 +3507,9 @@ void PS2Runtime::run()
                 std::fprintf(stderr, "[hd-video] captura %s%c", file.string().c_str(), 10);
             }
         }
-        // Ben 10: F11 grava um perfil de 20 s (onde o tempo de CPU vai) em logs\perfis, para
+        // Ben 10: Shift+F11 grava um perfil de 20 s (onde o tempo de CPU vai) em logs\perfis, para
         // medir um trecho lento visto jogando.
-        if (IsKeyPressed(KEY_F11))
+        if (IsKeyPressed(KEY_F11) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)))
         {
             const std::filesystem::path dir = PS2Runtime::getIoPaths().elfDirectory.parent_path() / "logs" / "perfis";
             std::error_code ec;
@@ -3553,7 +3517,7 @@ void PS2Runtime::run()
             const std::string tick = std::to_string(static_cast<unsigned long long>(eeScheduler().currentVSyncTick()));
             ps2StartSamplingProfiler(20.0, (dir / ("perfil_vsync" + tick + ".txt")).string(),
                                      (dir / ("perfil_vsync" + tick + "_raw.txt")).string());
-            std::fprintf(stderr, "[perfil] F11: 20 s a partir do vsync %s%c", tick.c_str(), 10);
+            std::fprintf(stderr, "[perfil] Shift+F11: 20 s a partir do vsync %s%c", tick.c_str(), 10);
         }
         presentation.drawFps(dstRect);
         if (m_debugUiInitialized && m_debugUiDrawCallback)

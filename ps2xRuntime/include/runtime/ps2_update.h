@@ -49,6 +49,7 @@ namespace ps2x::update
         std::string tag;       // "v0.2.0"
         std::string published; // "18/12/2026"
         std::string notes;     // o que mudou (texto simples, várias linhas)
+        std::string notesEnglish; // a seção "## English" da release (vazio: não tem)
         std::string page;      // página da release no GitHub
         std::string zipUrl, sha256;
         uint64_t size = 0;
@@ -85,7 +86,7 @@ namespace ps2x::update
     std::string takeLastResult(bool &ok);
 
     // Primeira seção do NOVIDADES.txt da instalação (o que mudou na versão instalada).
-    std::string installedNotes();
+    std::string installedNotes(bool english = false);
 
     // Abertura dublada (mods/disco): pacote em repositório próprio, baixado pela tela Arquivos do
     // jogo ou por Pacotes. root: a pasta que tem mods.

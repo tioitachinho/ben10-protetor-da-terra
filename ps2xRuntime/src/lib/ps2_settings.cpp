@@ -316,7 +316,7 @@ namespace ps2x::settings
                 scale.choiceAvailable = {true, kHaveVulkan, kHaveVulkan, kHaveVulkan, kHaveVulkan};
                 add(scale);
             }
-            add({"video", "window", "Janela", "Como o jogo ocupa o monitor.", Kind::Choice, "windowed", nullptr,
+            add({"video", "window", "Janela", "Como o jogo ocupa o monitor. F11 alterna entre janela e tela cheia.", Kind::Choice, "windowed", nullptr,
                  {"windowed", "fullscreen", "borderless"}, {"Janela", "Tela cheia", "Tela cheia sem borda"}, 0, 0, nullptr,
                  true});
             {
@@ -410,6 +410,12 @@ namespace ps2x::settings
             add({"saves", "backups", "Cópias de segurança",
                  "Ao abrir o jogo, copia os memory cards para saves_backup/ e guarda as mais recentes.",
                  Kind::Number, "5", nullptr, {}, {}, 0, 20, "Desligado", false});
+            // Controles: o desenho dos botões (ps2_button_icons.h)
+            add({"input", "button_icons", "Ícones dos botões",
+                 "O desenho dos botões nos textos do jogo e nos menus. Muda na hora e só muda o desenho: cada ícone "
+                 "mostra o botão que fica na mesma posição do seu controle.",
+                 Kind::Choice, "playstation", nullptr, {"playstation", "xbox", "nintendo"},
+                 {"PlayStation", "Xbox", "Nintendo"}, 0, 0, nullptr, true});
             // Controles (teclado): uma lista de teclas por botão
             for (const PadButton &button : padButtons())
             {

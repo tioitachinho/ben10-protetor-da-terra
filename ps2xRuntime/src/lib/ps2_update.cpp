@@ -294,11 +294,13 @@ namespace ps2x::update
 
         // Texto das notas: a seção "## Novidades" (ou o começo, até a primeira seção em outra língua), sem
         // marcação de Markdown nem emojis (a fonte não os tem).
-        std::string releaseChanges(const std::string &body)
+        std::string releaseChanges(const std::string &body, bool english = false)
         {
             std::string text = body;
             size_t start = 0, end = std::string::npos;
-            const size_t novidades = text.find("## Novidades");
+            const size_t novidades = text.find(english ? "## English" : "## Novidades");
+            if (english && novidades == std::string::npos)
+                return {};
             if (novidades != std::string::npos)
             {
                 start = text.find('\n', novidades);
@@ -415,6 +417,7 @@ namespace ps2x::update
                 found.sha256 = sha;
                 found.size = size;
                 found.notes = releaseChanges(jsonString(rel, "body"));
+                found.notesEnglish = releaseChanges(jsonString(rel, "body"), true);
                 // (o html_url da release vem antes do tag_name, fora deste pedaço: a página sai da tag)
                 found.page = std::string(kRepoPage) + "/releases/tag/" + tag;
                 const std::string when = jsonString(rel, "published_at"); // 2026-12-17T12:50:42Z
@@ -430,6 +433,7 @@ namespace ps2x::update
             g_info.sha256 = found.sha256;
             g_info.size = found.size;
             g_info.notes = found.notes;
+            g_info.notesEnglish = found.notesEnglish;
             g_info.page = found.page;
             g_info.published = found.published;
             g_info.fromCache = fromCache;
@@ -784,7 +788,8 @@ namespace ps2x::update
         return text;
     }
 
-    std::string installedNotes()
+    // A primeira seção do NOVIDADES.txt; a parte em inglês vem depois de "### English".
+    std::string installedNotes(bool english)
     {
         std::string text;
         if (!readFile(installRoot() / "NOVIDADES.txt", text, 1u << 20))
@@ -802,6 +807,9 @@ namespace ps2x::update
         std::string section = clean.substr(a0 + 3, a1 == std::string::npos ? std::string::npos : a1 - a0 - 3);
         const size_t nl = section.find('\n'); // a linha do título (o número da versão) sai
         section = nl == std::string::npos ? std::string() : section.substr(nl + 1);
+        const std::string mark = "### English\n";
+        if (const size_t at = section.find(mark); at != std::string::npos)
+            section = english ? section.substr(at + mark.size()) : section.substr(0, at);
         while (!section.empty() && (section.back() == '\n' || section.back() == ' '))
             section.pop_back();
         return section;

@@ -394,6 +394,9 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_hd_video.cpp
     src/lib/ps2_hd_pack.cpp
     src/lib/ps2_update.cpp
+    src/lib/ps2_button_icons.cpp
+    src/lib/ps2_report.cpp
+    src/lib/ps2_window_mode.cpp
     src/lib/ps2_rom_device.cpp
     src/lib/ps2_vfs.cpp
     src/lib/ps2_runtime.cpp

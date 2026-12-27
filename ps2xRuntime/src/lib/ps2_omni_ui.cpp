@@ -1,6 +1,7 @@
 #include "ps2_omni_ui.h"
 
 #include "runtime/ps2_settings.h"
+#include "runtime/ps2_button_icons.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -413,6 +414,11 @@ namespace omni
     bool testF1()
     {
         return g_action == "f1";
+    }
+
+    bool testF11()
+    {
+        return g_action == "f11";
     }
 
     bool testKey(std::string &name)
@@ -896,6 +902,25 @@ namespace omni
                          {{0.0f, rgba(90, 95, 102)}, {0.7f, rgba(21, 24, 28)}, {1.0f, rgba(21, 24, 28)}});
             circle(c, r, rgba(138, 144, 152), 2.0f);
         };
+        // Estilo Xbox / Nintendo: a letra do botão que fica na mesma posição.
+        const char *face = kind == Prompt::Cross      ? "cross"
+                           : kind == Prompt::Circle   ? "circle"
+                           : kind == Prompt::Square   ? "square"
+                           : kind == Prompt::Triangle ? "triangle"
+                                                      : nullptr;
+        if (const std::string letter = face ? ps2x::icons::label(face) : std::string(); !letter.empty())
+        {
+            const bool xbox = ps2x::icons::style() == ps2x::icons::Style::Xbox;
+            const ImU32 color = !xbox                      ? rgba(240, 240, 240)
+                                : kind == Prompt::Cross    ? rgba(108, 200, 72)
+                                : kind == Prompt::Circle   ? rgba(240, 84, 74)
+                                : kind == Prompt::Square   ? rgba(70, 156, 240)
+                                                           : rgba(250, 200, 50);
+            roundButton();
+            const ImVec2 size = measure(Font::Text800, height * 0.62f, letter.c_str());
+            text(Font::Text800, height * 0.62f, ImVec2(c.x - size.x * 0.5f, c.y - size.y * 0.5f), color, letter.c_str());
+            return height;
+        }
         switch (kind)
         {
         case Prompt::Cross:

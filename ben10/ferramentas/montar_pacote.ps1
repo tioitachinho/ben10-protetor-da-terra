@@ -107,6 +107,10 @@ Como jogar
 2. Na primeira vez abre a tela "Arquivos do jogo": escolha a sua ISO.
    Os arquivos do jogo sao extraidos para a pasta "jogo" (uns 2,5 GB).
 3. Depois e so apertar JOGAR. F1 abre o menu de configuracoes durante o jogo.
+   F11 alterna entre tela cheia e janela. F12 tira uma captura de tela.
+
+Achou um problema? Use o botao "Informar problema" na tela inicial ou no menu F1. Ele abre
+o GitHub no navegador; nada e enviado sem voce revisar e confirmar no site.
 
 Requisitos: Windows 10/11 64 bits, placa de video com Vulkan.
 Na primeira abertura a tela pode ficar preta alguns segundos (shaders do Vulkan

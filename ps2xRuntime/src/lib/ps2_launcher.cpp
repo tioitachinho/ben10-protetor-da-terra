@@ -6,8 +6,10 @@
 #include "ps2_settings_menu.h"
 #include "ps2_win_dialogs.h"
 #include "runtime/ps2_hd_pack.h"
+#include "runtime/ps2_report.h"
 #include "runtime/ps2_settings.h"
 #include "runtime/ps2_update.h"
+#include "runtime/ps2_window_mode.h"
 
 #include "imgui.h"
 #include "raylib.h"
@@ -46,6 +48,7 @@ namespace
         kLSettings,
         kLHdPack,
         kLUpdate,
+        kLReport,
         kLRestart,
         kLQuit,
         kLHomeCount,
@@ -187,35 +190,6 @@ namespace
             s.backups += entry.is_directory() ? 1 : 0;
         cache = s;
         return s;
-    }
-
-    // Janela/tela cheia, como o jogo faz (ps2_runtime.cpp, PresentationSettings::apply).
-    void applyWindowMode(std::string &current)
-    {
-        const std::string wanted = settings::get("video", "window");
-        if (wanted == current)
-            return;
-        static int restoreWidth = 0, restoreHeight = 0;
-        if (current == "fullscreen")
-            ToggleFullscreen();
-        else if (current == "borderless")
-            ToggleBorderlessWindowed();
-        if (current != "windowed" && restoreWidth > 0)
-            SetWindowSize(restoreWidth, restoreHeight);
-        if (wanted != "windowed")
-        {
-            restoreWidth = GetScreenWidth();
-            restoreHeight = GetScreenHeight();
-        }
-        if (wanted == "fullscreen")
-        {
-            const int monitor = GetCurrentMonitor();
-            SetWindowSize(GetMonitorWidth(monitor), GetMonitorHeight(monitor));
-            ToggleFullscreen();
-        }
-        else if (wanted == "borderless")
-            ToggleBorderlessWindowed();
-        current = wanted;
     }
 
     // Ícone de estado do painel STATUS: 1 ok, 2 aviso, 0 erro.
@@ -382,8 +356,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
     rlImGuiSetup(true);
     omni::setRoot(root);
     menu.initialize();
-    std::string windowMode = "windowed";
-    applyWindowMode(windowMode);
+    ps2x::window_mode::update();
 
     Screen screen = gamePresent(elfPath) ? Home : Files;
     int homeSel = kLPlay, filesSel = gamePresent(elfPath) ? kLFilesPlay : kLFindIso;
@@ -416,6 +389,16 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
     if (!lastResult.empty())
         std::cerr << "[inicio] ultima atualizacao: " << lastResult << std::endl;
     std::string rollbackText = upd::rollbackDescription();
+    auto rollbackName = [&]() {
+        std::string name = rollbackText;
+        if (omni::english())
+        {
+            for (const auto &[pt, en] : {std::pair<std::string, std::string>{"versão anterior", "previous version"}, {"(guardada em ", "(saved on "}})
+                if (const size_t at = name.find(pt); at != std::string::npos)
+                    name.replace(at, pt.size(), en);
+        }
+        return name;
+    };
 
     Result result = Result::Quit;
     bool decided = false;
@@ -428,7 +411,9 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
         const double now = omni::now();
         const float dt = static_cast<float>(std::clamp(now - lastTime, 0.0, 0.1));
         lastTime = now;
-        applyWindowMode(windowMode);
+        if (omni::testF11())
+            ps2x::window_mode::toggle();
+        ps2x::window_mode::update();
 
         // Diálogos (ISO e pasta dos saves)
         {
@@ -558,7 +543,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
         {
             // ------------------------------------------------ entrada
             const float buttonX = 860.0f, buttonWidth = 500.0f;
-            float y = 330.0f;
+            float y = 288.0f;
             float heights[kLHomeCount];
             float tops[kLHomeCount];
             for (int i = 0; i < kLHomeCount; ++i)
@@ -609,6 +594,9 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                         rollbackText = upd::rollbackDescription();
                         omni::play(omni::Sound::Confirm);
                         break;
+                    case kLReport:
+                        omni::play(ps2x::report::openIssue() ? omni::Sound::Confirm : omni::Sound::Error);
+                        break;
                     case kLRestart:
                         // Abre o launcher de novo (as opções de reinício passam a valer) e fecha este.
                         settings::save();
@@ -649,7 +637,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 const ImVec2 v = omni::measure(OFont::Text500, 20.0f, version.c_str(), 2.0f);
                 omni::text(OFont::Text500, 20.0f, ImVec2(430.0f - v.x * 0.5f, 924.0f), rgba(127, 174, 106), version.c_str(), 2.0f);
             }
-            const char *labels[kLHomeCount] = {"JOGAR", "Configurações", "Pacotes", "Atualização", "Reiniciar", "Sair"};
+            const char *labels[kLHomeCount] = {"JOGAR", "Configurações", "Pacotes", "Atualização", "Informar problema", "Reiniciar", "Sair"};
             const upd::Info uinfo = upd::info();
             const bool newer = upd::newerAvailable();
             for (int i = 0; i < kLHomeCount; ++i)
@@ -992,17 +980,17 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
             if (newer && !ui.notes.empty())
             {
                 notesTitle = omni::trf("O QUE MUDOU NA VERSÃO {}", {ui.latest});
-                notes = ui.notes;
+                notes = omni::english() && !ui.notesEnglish.empty() ? ui.notesEnglish : ui.notes;
             }
             else
             {
                 notesTitle = omni::trf("O QUE MUDOU NA VERSÃO {} (INSTALADA)", {upd::installedVersion()});
                 static std::string installedNotes;
-                static bool read = false;
-                if (!read)
+                static int read = -1; // idioma lido
+                if (const int wanted = omni::english() ? 1 : 0; read != wanted)
                 {
-                    read = true;
-                    installedNotes = upd::installedNotes();
+                    read = wanted;
+                    installedNotes = upd::installedNotes(wanted == 1);
                 }
                 notes = installedNotes.empty() ? std::string("O NOVIDADES.txt não foi encontrado na pasta do jogo.") : installedNotes;
             }
@@ -1142,7 +1130,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
             }
 
             // ------------------------------------------------ Atualização: desenho
-            const char *action = updateSel == kUUpdate ? "Atualizar" : updateSel == kURecheck ? "Procurar" : "Voltar versão";
+            const char *action = updateSel == kUUpdate ? "Atualizar" : updateSel == kURecheck ? "Verificar" : "Voltar versão";
             omni::beginFrame(960.0f);
             omni::chrome("ATUALIZAÇÃO", nullptr,
                          {{omni::Prompt::UpDown, "Escolher", ""}, {omni::Prompt::Cross, action, ""}, {omni::Prompt::Key, "Rolar o texto", "Q / E"},
@@ -1221,7 +1209,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                     status = "Tudo certo. O jogo vai fechar, trocar os arquivos e abrir de novo.";
                 else if (!updateMessage.empty())
                 {
-                    status = (updateMessageError ? "✕ " : "") + updateMessage;
+                    status = (updateMessageError ? "✕ " : "") + omni::tr(updateMessage);
                     statusColor = updateMessageError ? rgba(255, 110, 90) : green();
                 }
                 for (const std::string &l : omni::wrap(OFont::Text700, 21.0f, omni::tr(status), colWidth))
@@ -1239,7 +1227,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 float ry = itemMax[kURollback].y + 12.0f;
                 const std::string rollbackNote = rollbackText.empty()
                                                      ? std::string("Ainda não há versão anterior guardada: ela é guardada ao atualizar.")
-                                                     : omni::trf("Versão guardada para voltar: {}.", {rollbackText});
+                                                     : omni::trf("Versão guardada para voltar: {}.", {rollbackName()});
                 for (const std::string &l : omni::wrap(OFont::Text500, 20.0f, omni::tr(rollbackNote), colWidth))
                 {
                     omni::text(OFont::Text500, 20.0f, ImVec2(left, ry), rgba(169, 214, 154), l.c_str());
@@ -1280,7 +1268,7 @@ PS2Launcher::Result PS2Launcher::run(const std::filesystem::path &elfPathIn, con
                 omni::rectFilled(ImVec2(0.0f, 0.0f), ImVec2(omni::kWidth, omni::kHeight), rgba(0, 0, 0, 0.72f));
                 omni::panel(ImVec2(560.0f, 340.0f), ImVec2(800.0f, 400.0f));
                 const std::string title = confirm == 1 ? omni::trf("ATUALIZAR PARA A {}?", {ui.latest})
-                                                       : omni::trf("VOLTAR PARA A {}?", {rollbackText});
+                                                       : omni::trf("VOLTAR PARA A {}?", {rollbackName()});
                 omni::TextFx fx;
                 fx.glow = green(0.8f);
                 fx.glowRadius = 8.0f;

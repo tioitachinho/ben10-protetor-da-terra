@@ -1,6 +1,8 @@
 #include "runtime/ps2_profiler.h"
 #include "runtime/gs/gs_pgs.h"
+#include "runtime/ps2_button_icons.h"
 #include "runtime/ps2_memory.h"
+#include "runtime/ps2_report.h"
 #include "runtime/ps2_settings.h"
 #include "ps2_runtime.h"
 
@@ -258,6 +260,28 @@ namespace ps2x::pgs
             }
         }
 
+        // Configurações > Controles > Ícones dos botões: entrega os desenhos ao paraLLEl-GS quando a
+        // opção muda (ele troca as imagens no VSync seguinte).
+        void updateButtonIcons()
+        {
+            static std::mutex s_mutex;
+            static uint64_t s_version = 0;
+            static int s_style = -1;
+            std::lock_guard<std::mutex> lock(s_mutex);
+            const uint64_t version = ps2x::settings::version();
+            if (s_style >= 0 && version == s_version)
+                return;
+            s_version = version;
+            const ps2x::icons::Style style = ps2x::icons::style();
+            if (static_cast<int>(style) == s_style)
+                return;
+            s_style = static_cast<int>(style);
+            std::vector<ParallelGS::TextureReplacement::Patch> list;
+            for (ps2x::icons::Patch &p : ps2x::icons::patches(style))
+                list.push_back({p.key, p.textureWidth, p.textureHeight, p.x, p.y, p.w, p.h, p.scale, p.clear, std::move(p.rgba)});
+            ParallelGS::TextureReplacement::request_patches(ps2x::icons::textures(), std::move(list));
+        }
+
         bool startLocked(State &s)
         {
             registerThread();
@@ -313,6 +337,7 @@ namespace ps2x::pgs
                 setenv("PS2X_TEX_HD", folder.string().c_str(), 1);
 #endif
             }
+            updateButtonIcons(); // antes do init: as texturas com ícones são acompanhadas desde o começo
             if (!s.gs.init(&s.device, options))
                 return fail("GSInterface init failed");
             s.gs.set_signal_interface(&s.signals);
@@ -320,6 +345,7 @@ namespace ps2x::pgs
             s.failed = false;
             s.started = true;
             g_started.store(1);
+            ps2x::report::setGpu(s.device.get_gpu_properties().deviceName);
             std::fprintf(stderr, "[pgs] Vulkan renderer (paraLLEl-GS) on %s, internal resolution %s\n",
                          s.device.get_gpu_properties().deviceName, quality.name);
             return true;
@@ -831,6 +857,7 @@ namespace ps2x::pgs
         if (!active())
             return;
         ++g_pgsVsyncCount;
+        updateButtonIcons();
         State &s = state();
         GSRegisters *regs = g_regs.load();
         if (!regs)

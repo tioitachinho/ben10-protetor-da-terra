@@ -81,6 +81,7 @@ private:
     bool m_panel = false;      // categoria aberta
     bool m_hdOnly = false;     // aberto pelo botão Pacotes: só a página dos pacotes
     bool m_wantGameFiles = false;
+    double m_reportUntil = 0;  // F1: "aperte de novo para abrir o GitHub"
     double m_restartUntil = 0; // F1: "aperte de novo para reiniciar"
     float m_open = 0.0f;       // 0 roda .. 1 painel (animado)
     int m_target = 0;          // categoria no topo (sem módulo, para a roda girar pelo lado certo)

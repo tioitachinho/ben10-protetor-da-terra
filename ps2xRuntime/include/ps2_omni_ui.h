@@ -109,6 +109,7 @@ namespace omni
     // Roteiro de teste PS2X_UI_TESTE="passo,passo,...": up down left right ok back l1 r1 del
     // restore f1 tecla:<NOME> shot:<nome> espera:<quadros> sair. Um passo a cada 10 quadros.
     bool testF1();                       // o passo atual pede para abrir/fechar o F1
+    bool testF11();                      // o passo atual é o F11 (janela/tela cheia)
     bool testKey(std::string &name);     // o passo atual é "tecla:<NOME>"
     // Depois de rlImGuiEnd: grava a captura pedida (shot:<nome> ou F12) e sai se pedido.
     void afterDraw(bool f12Captures);

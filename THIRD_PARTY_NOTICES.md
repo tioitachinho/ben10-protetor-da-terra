@@ -19,4 +19,6 @@ Textos completos na pasta `licencas`. / Full texts in the `licencas` folder.
 
 **FFmpeg (LGPL):** as DLLs são separadas e podem ser trocadas por outras versões compatíveis. Código-fonte: https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz e o script da compilação em https://github.com/System233/ffmpeg-msvc-prebuilt (tag `n7.1-241205`). / The DLLs are separate and replaceable; source at the links above.
 
+**paraLLEl-GS (LGPL):** as mudanças deste port estão em `ben10/parallel-gs/ben10.patch`, no repositório do projeto. / This port's changes are in that patch, in the project repository.
+
 **Código-fonte do port (GPL-3.0):** o código do runtime e do recompilador está publicado no repositório do projeto no GitHub. Se o endereço deixar de existir, uma cópia do mesmo código será fornecida a quem recebeu este pacote, por até três anos após esta versão, pedindo pelas issues do repositório. / Source offer: same terms, on request through the repository's issues, for three years.
